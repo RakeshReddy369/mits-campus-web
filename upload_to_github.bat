@@ -1,6 +1,6 @@
 @echo off
 echo ========================================================
-echo   Uploading MITS CAMPUS WEB to GitHub (RakeshReddy056)
+echo   Uploading MITS CAMPUS WEB to GitHub (RakeshReddy369)
 echo ========================================================
 echo.
 cd /d "%~dp0"

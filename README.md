@@ -33,7 +33,7 @@ Then open:
    git add .
    git commit -m "Initial MITS CAMPUS WEB release"
    git branch -M main
-   git remote add origin https://github.com/<your-username>/mits-campus-web.git
+   git remote add origin https://github.com/RakeshReddy369/mits-campus-web.git
    git push -u origin main
    ```
 2. Go to [vercel.com](https://vercel.com) and click **"Add New Project"**.
