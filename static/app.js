@@ -1,0 +1,1105 @@
+/**
+ * WEB CAMPUS - FRONTEND ENGINE
+ * Reactive state management, live GEMS synchronization, smart safe-bunk prediction,
+ * and what-if simulation logic.
+ */
+
+class WebCampusApp {
+  constructor() {
+    this.state = {
+      authenticated: false,
+      isDemo: false,
+      student: null,
+      overallAttendance: null,
+      overallWithTT: null,
+      attendance: [],
+      todaysClasses: [],
+      weeklyTimetable: {},
+      targetPercentage: 75,
+      simulations: {},
+      currentTab: 'tab-overview',
+      selectedTimetableDay: 'All',
+      theme: localStorage.getItem('webcampus_theme') || 'theme-dark'
+    };
+
+    this.init();
+  }
+
+  init() {
+    this.applyTheme(this.state.theme);
+    this.bindEvents();
+    this.checkSavedSession();
+    this.registerServiceWorker();
+    this.setupPWAInstallPrompt();
+  }
+
+  applyTheme(theme) {
+    this.state.theme = theme;
+    document.body.className = theme;
+    const themeIcon = document.getElementById('theme-icon');
+    if (themeIcon) {
+      themeIcon.textContent = theme === 'theme-dark' ? '☀️' : '🌙';
+    }
+    localStorage.setItem('webcampus_theme', theme);
+  }
+
+  toggleTheme() {
+    const newTheme = this.state.theme === 'theme-dark' ? 'theme-light' : 'theme-dark';
+    this.applyTheme(newTheme);
+  }
+
+  bindEvents() {
+    const themeBtn = document.getElementById('theme-toggle');
+    if (themeBtn) {
+      themeBtn.addEventListener('click', () => this.toggleTheme());
+    }
+
+    const loginForm = document.getElementById('form-login');
+    if (loginForm) {
+      loginForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        this.handleLogin();
+      });
+    }
+
+    const demoBtn = document.getElementById('btn-launch-demo');
+    if (demoBtn) {
+      demoBtn.addEventListener('click', () => this.handleLaunchDemo());
+    }
+
+    const logoutBtn = document.getElementById('btn-logout');
+    if (logoutBtn) {
+      logoutBtn.addEventListener('click', () => this.handleLogout());
+    }
+
+    const refreshBtn = document.getElementById('btn-refresh-data');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', () => this.handleRefresh());
+    }
+
+    const globalTarget = document.getElementById('global-target-select');
+    if (globalTarget) {
+      globalTarget.addEventListener('change', (e) => {
+        this.setTargetPercentage(parseFloat(e.target.value));
+      });
+    }
+
+    const sliderTarget = document.getElementById('slider-target');
+    if (sliderTarget) {
+      sliderTarget.addEventListener('input', (e) => {
+        this.setTargetPercentage(parseFloat(e.target.value));
+      });
+    }
+
+    const tabButtons = document.querySelectorAll('.tab-btn');
+    tabButtons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tabId = btn.getAttribute('data-tab');
+        this.switchTab(tabId);
+      });
+    });
+
+    const dayPills = document.querySelectorAll('.day-pill');
+    dayPills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        dayPills.forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+        this.state.selectedTimetableDay = pill.getAttribute('data-day');
+        this.renderTimetable();
+      });
+    });
+
+    const resetSimBtn = document.getElementById('btn-reset-simulator');
+    if (resetSimBtn) {
+      resetSimBtn.addEventListener('click', () => this.resetSimulations());
+    }
+
+    const exportJsonBtn = document.getElementById('btn-export-json');
+    if (exportJsonBtn) {
+      exportJsonBtn.addEventListener('click', () => this.exportJSON());
+    }
+
+    const mobileBtn = document.getElementById('btn-open-mobile-modal');
+    if (mobileBtn) {
+      mobileBtn.addEventListener('click', () => this.openMobileModal());
+    }
+
+    const closeBtn = document.getElementById('btn-close-modal');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', () => this.closeMobileModal());
+    }
+
+    const copyBtn = document.getElementById('btn-copy-mobile-url');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', () => this.copyMobileUrl());
+    }
+
+    const modalBackdrop = document.getElementById('modal-mobile-access');
+    if (modalBackdrop) {
+      modalBackdrop.addEventListener('click', (e) => {
+        if (e.target === modalBackdrop) this.closeMobileModal();
+      });
+    }
+
+    const pwaInstallBtn = document.getElementById('btn-pwa-install');
+    if (pwaInstallBtn) {
+      pwaInstallBtn.addEventListener('click', () => this.triggerPWAInstall());
+    }
+
+    const modalInstallBtn = document.getElementById('btn-modal-install');
+    if (modalInstallBtn) {
+      modalInstallBtn.addEventListener('click', () => this.triggerPWAInstall());
+    }
+
+    const loginInstallBtn = document.getElementById('btn-login-install');
+    if (loginInstallBtn) {
+      loginInstallBtn.addEventListener('click', () => this.triggerPWAInstall());
+    }
+
+    const nativePromptBtn = document.getElementById('btn-native-prompt');
+    if (nativePromptBtn) {
+      nativePromptBtn.addEventListener('click', () => this.triggerPWAInstall());
+    }
+
+    const closeInstallBtn = document.getElementById('btn-close-install-modal');
+    if (closeInstallBtn) {
+      closeInstallBtn.addEventListener('click', () => this.closeInstallModal());
+    }
+
+    const installModalBackdrop = document.getElementById('modal-install-guide');
+    if (installModalBackdrop) {
+      installModalBackdrop.addEventListener('click', (e) => {
+        if (e.target === installModalBackdrop) this.closeInstallModal();
+      });
+    }
+
+    const mobileBarInstallBtn = document.getElementById('btn-mobile-bar-install');
+    if (mobileBarInstallBtn) {
+      mobileBarInstallBtn.addEventListener('click', () => this.triggerPWAInstall());
+    }
+
+    const closeScannerHelp = document.getElementById('btn-close-scanner-help');
+    if (closeScannerHelp) {
+      closeScannerHelp.addEventListener('click', () => {
+        const banner = document.getElementById('scanner-help-banner');
+        if (banner) banner.style.display = 'none';
+      });
+    }
+
+    const copyInstallBtn = document.getElementById('btn-copy-install-url');
+    if (copyInstallBtn) {
+      copyInstallBtn.addEventListener('click', () => {
+        const currentUrl = window.location.href;
+        navigator.clipboard.writeText(currentUrl).then(() => {
+          const txt = document.getElementById('copy-install-text');
+          if (txt) {
+            const orig = txt.textContent;
+            txt.textContent = '✅ Link Copied! Open Chrome & Paste';
+            setTimeout(() => { txt.textContent = orig; }, 3000);
+          }
+        }).catch(() => {
+          prompt('Copy this link and open in Chrome:', currentUrl);
+        });
+      });
+    }
+  }
+
+  registerServiceWorker() {
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker
+          .register('/sw.js')
+          .then((reg) => {
+            console.log('[MITS CAMPUS WEB PWA] Service Worker registered:', reg.scope);
+          })
+          .catch((err) => {
+            console.warn('[MITS CAMPUS WEB PWA] Service Worker registration failed:', err);
+          });
+      });
+    }
+  }
+
+  setupPWAInstallPrompt() {
+    this.deferredPrompt = null;
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      this.deferredPrompt = e;
+
+      // Reveal native direct click button inside modal
+      const nativeBox = document.getElementById('native-install-prompt-box');
+      if (nativeBox) nativeBox.classList.remove('hidden');
+
+      console.log('[MITS CAMPUS WEB PWA] Native install prompt ready.');
+    });
+
+    window.addEventListener('appinstalled', () => {
+      this.deferredPrompt = null;
+      const installBtn = document.getElementById('btn-pwa-install');
+      if (installBtn) {
+        installBtn.innerHTML = '<span>✅ App Installed</span>';
+        installBtn.classList.remove('pwa-install-btn');
+      }
+
+      const modalInstallBox = document.getElementById('modal-pwa-install-box');
+      if (modalInstallBox) modalInstallBox.classList.add('hidden');
+
+      const loginPwaBanner = document.getElementById('login-pwa-banner');
+      if (loginPwaBanner) loginPwaBanner.classList.add('hidden');
+
+      const mobileBar = document.getElementById('mobile-pwa-bottom-bar');
+      if (mobileBar) mobileBar.style.display = 'none';
+
+      const scannerBanner = document.getElementById('scanner-help-banner');
+      if (scannerBanner) scannerBanner.style.display = 'none';
+
+      this.closeInstallModal();
+      console.log('[MITS CAMPUS WEB PWA] App installed successfully!');
+    });
+
+    // Detect if app is already running standalone
+    if (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true) {
+      const installBtn = document.getElementById('btn-pwa-install');
+      if (installBtn) installBtn.classList.add('hidden');
+
+      const loginPwaBanner = document.getElementById('login-pwa-banner');
+      if (loginPwaBanner) loginPwaBanner.classList.add('hidden');
+
+      const mobileBar = document.getElementById('mobile-pwa-bottom-bar');
+      if (mobileBar) mobileBar.style.display = 'none';
+
+      const scannerBanner = document.getElementById('scanner-help-banner');
+      if (scannerBanner) scannerBanner.style.display = 'none';
+    }
+  }
+
+  async triggerPWAInstall() {
+    if (this.deferredPrompt) {
+      this.deferredPrompt.prompt();
+      const { outcome } = await this.deferredPrompt.userChoice;
+      if (outcome === 'accepted') {
+        console.log('[Web Campus PWA] User accepted installation prompt');
+        this.deferredPrompt = null;
+        this.closeInstallModal();
+      }
+    } else {
+      this.openInstallModal();
+    }
+  }
+
+  openInstallModal() {
+    const modal = document.getElementById('modal-install-guide');
+    if (modal) modal.classList.remove('hidden');
+  }
+
+  closeInstallModal() {
+    const modal = document.getElementById('modal-install-guide');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  renderLocalQRCode(url) {
+    const container = document.getElementById('mobile-qrcode-svg');
+    const bigUrlDisplay = document.getElementById('big-url-display');
+    if (bigUrlDisplay) bigUrlDisplay.textContent = url;
+
+    if (!container) return;
+    try {
+      if (typeof qrcode === 'function') {
+        // errorCorrectLevel: 0 = M (15% error tolerance - easily scans through monitor glare)
+        const qr = qrcode(0, 0);
+        qr.addData(url);
+        qr.make();
+        // cellSize = 6, margin = 24 (4 full modules of solid white quiet zone per ISO spec)
+        container.innerHTML = qr.createSvgTag(6, 24);
+      } else {
+        container.innerHTML = `<div style="color:#000;font-size:0.85rem;text-align:center;padding:1rem;">Open on Phone:<br><strong style="font-size:1.1rem;color:#10b981;">${url}</strong></div>`;
+      }
+    } catch (err) {
+      console.warn('QR code generation error:', err);
+      container.innerHTML = `<div style="color:#000;font-size:0.85rem;text-align:center;padding:1rem;">Open on Phone:<br><strong style="font-size:1.1rem;color:#10b981;">${url}</strong></div>`;
+    }
+  }
+
+  async openMobileModal() {
+    const modal = document.getElementById('modal-mobile-access');
+    const input = document.getElementById('mobile-url-input');
+
+    if (modal) modal.classList.remove('hidden');
+
+    // Immediately render current URL as instant fallback
+    const fallbackUrl = `${window.location.protocol}//${window.location.host}`;
+    if (input) input.value = fallbackUrl;
+    this.renderLocalQRCode(fallbackUrl);
+
+    try {
+      const res = await fetch('/api/network-info');
+      const info = await res.json();
+      const mobileUrl = info.mobileUrl || fallbackUrl;
+      if (input) input.value = mobileUrl;
+      this.renderLocalQRCode(mobileUrl);
+    } catch (e) {
+      // fallback already rendered
+    }
+  }
+
+  closeMobileModal() {
+    const modal = document.getElementById('modal-mobile-access');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  copyMobileUrl() {
+    const input = document.getElementById('mobile-url-input');
+    const btnText = document.getElementById('copy-btn-text');
+    if (input) {
+      input.select();
+      navigator.clipboard.writeText(input.value).then(() => {
+        if (btnText) {
+          const original = btnText.textContent;
+          btnText.textContent = '✅ Copied!';
+          setTimeout(() => {
+            btnText.textContent = original;
+          }, 2000);
+        }
+      }).catch(() => {
+        document.execCommand('copy');
+      });
+    }
+  }
+
+  checkSavedSession() {
+    const saved = localStorage.getItem('webcampus_data');
+    if (saved) {
+      try {
+        const parsed = jsonParseSafe(saved);
+        if (parsed && parsed.student) {
+          if (parsed.student.department) delete parsed.student.department;
+          if (parsed.student.branch) delete parsed.student.branch;
+          if (parsed.student.year) delete parsed.student.year;
+          this.loadStudentPayload(parsed);
+          return;
+        }
+      } catch (e) {
+        localStorage.removeItem('webcampus_data');
+      }
+    }
+  }
+
+  async handleLogin() {
+    const usernameInput = document.getElementById('input-username');
+    const passwordInput = document.getElementById('input-password');
+    const targetInput = document.getElementById('input-target');
+    const rememberInput = document.getElementById('input-remember');
+    const errorAlert = document.getElementById('login-error');
+    const spinner = document.getElementById('login-spinner');
+    const btnText = document.querySelector('#btn-submit-login .btn-text');
+
+    errorAlert.classList.add('hidden');
+    spinner.classList.remove('hidden');
+    btnText.textContent = 'Connecting to GEMS...';
+
+    const username = usernameInput.value.trim();
+    const password = passwordInput.value.trim();
+    const target = parseFloat(targetInput.value) || 75;
+
+    try {
+      const response = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password, target })
+      });
+
+      const res = await response.json();
+
+      if (response.ok && res.success && res.data) {
+        if (rememberInput.checked) {
+          localStorage.setItem('webcampus_data', JSON.stringify(res.data));
+          localStorage.setItem('webcampus_creds', JSON.stringify({ username, password }));
+        }
+        this.loadStudentPayload(res.data);
+      } else {
+        errorAlert.textContent = res.error || 'Login failed. Please check your credentials or GEMS server status.';
+        errorAlert.classList.remove('hidden');
+      }
+    } catch (err) {
+      errorAlert.textContent = 'Unable to reach Web Campus server. Please try again.';
+      errorAlert.classList.remove('hidden');
+    } finally {
+      spinner.classList.add('hidden');
+      btnText.textContent = 'Log In with GEMS';
+    }
+  }
+
+  async handleLaunchDemo() {
+    const targetInput = document.getElementById('input-target');
+    const target = targetInput ? parseFloat(targetInput.value) || 75 : 75;
+
+    try {
+      const response = await fetch(`/api/demo?target=${target}`);
+      const data = await response.json();
+      if (data && data.success) {
+        this.loadStudentPayload(data);
+      }
+    } catch (err) {
+      alert('Error launching demo mode. Please verify the server is running.');
+    }
+  }
+
+  handleLogout() {
+    localStorage.removeItem('webcampus_data');
+    localStorage.removeItem('webcampus_creds');
+    this.state.authenticated = false;
+    this.state.student = null;
+    this.state.attendance = [];
+    this.state.todaysClasses = [];
+
+    document.getElementById('view-login').classList.remove('hidden');
+    document.getElementById('view-dashboard').classList.add('hidden');
+    document.getElementById('nav-student-profile').classList.add('hidden');
+    document.getElementById('btn-logout').classList.add('hidden');
+  }
+
+  async handleRefresh() {
+    const refreshIcon = document.getElementById('refresh-icon');
+    refreshIcon.style.animation = 'spin 0.8s linear infinite';
+
+    if (this.state.isDemo) {
+      await this.handleLaunchDemo();
+      refreshIcon.style.animation = 'none';
+      return;
+    }
+
+    const savedCreds = localStorage.getItem('webcampus_creds');
+    if (savedCreds) {
+      try {
+        const { username, password } = JSON.parse(savedCreds);
+        const response = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password, target: this.state.targetPercentage })
+        });
+        const res = await response.json();
+        if (res.success && res.data) {
+          localStorage.setItem('webcampus_data', JSON.stringify(res.data));
+          this.loadStudentPayload(res.data);
+        }
+      } catch (err) {
+        console.error('Refresh error:', err);
+      }
+    }
+    refreshIcon.style.animation = 'none';
+  }
+
+  loadStudentPayload(data) {
+    this.state.authenticated = true;
+    this.state.isDemo = !!data.isDemo;
+    this.state.student = data.student ? { ...data.student } : null;
+    if (this.state.student) {
+      delete this.state.student.department;
+      delete this.state.student.branch;
+      delete this.state.student.year;
+    }
+    this.state.overallAttendance = data.overallAttendance;
+    this.state.overallWithTT = data.overallWithTT;
+    this.state.attendance = data.attendance || [];
+    this.state.todaysClasses = data.todaysClasses || [];
+    this.state.weeklyTimetable = data.weeklyTimetable || {};
+    this.state.targetPercentage = data.targetPercentage || 75;
+
+    this.resetSimulations();
+
+    document.getElementById('view-login').classList.add('hidden');
+    document.getElementById('view-dashboard').classList.remove('hidden');
+    document.getElementById('nav-student-profile').classList.remove('hidden');
+    document.getElementById('btn-logout').classList.remove('hidden');
+
+    document.getElementById('nav-student-name').textContent = data.student.name || 'Student';
+    document.getElementById('nav-student-usn').textContent = data.student.usn || data.student.id || '';
+    const initials = (data.student.name || 'S').split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
+    document.getElementById('nav-avatar').textContent = initials;
+
+    const globalTarget = document.getElementById('global-target-select');
+    if (globalTarget) globalTarget.value = String(Math.round(this.state.targetPercentage));
+
+    const sliderTarget = document.getElementById('slider-target');
+    if (sliderTarget) sliderTarget.value = String(Math.round(this.state.targetPercentage));
+
+    const lblSlider = document.getElementById('lbl-target-slider');
+    if (lblSlider) lblSlider.textContent = `${Math.round(this.state.targetPercentage)}%`;
+
+    const demoChip = document.getElementById('demo-indicator-chip');
+    if (demoChip) {
+      demoChip.style.display = this.state.isDemo ? 'inline-block' : 'none';
+    }
+
+    document.getElementById('hero-student-name').textContent = data.student.name;
+    document.getElementById('hero-student-details').textContent = data.student.usn ? `${data.student.usn} • MITS IMS Student Portal` : 'MITS IMS Student Portal';
+
+    const syncDate = data.lastUpdated ? new Date(data.lastUpdated).toLocaleTimeString() : 'Just now';
+    document.getElementById('hero-sync-time').textContent = `🕒 Synced ${syncDate}`;
+
+    const hasLiveCredit = this.state.attendance.some(s => s.gemsPendingSync);
+    const liveAlert = document.getElementById('live-credit-alert');
+    if (liveAlert) {
+      if (hasLiveCredit) {
+        liveAlert.classList.remove('hidden');
+      } else {
+        liveAlert.classList.add('hidden');
+      }
+    }
+
+    this.renderDashboard();
+    this.renderSubjects();
+    this.renderSimulator();
+    this.renderTimetable();
+    this.renderReport();
+  }
+
+  setTargetPercentage(newTarget) {
+    this.state.targetPercentage = newTarget;
+
+    const globalTarget = document.getElementById('global-target-select');
+    if (globalTarget) globalTarget.value = String(Math.round(newTarget));
+
+    const sliderTarget = document.getElementById('slider-target');
+    if (sliderTarget) sliderTarget.value = String(Math.round(newTarget));
+
+    const lblSlider = document.getElementById('lbl-target-slider');
+    if (lblSlider) lblSlider.textContent = `${Math.round(newTarget)}%`;
+
+    this.state.attendance = this.state.attendance.map(s => {
+      const insights = this.calculateSubjectInsights(s.attended, s.conducted, newTarget);
+      return {
+        ...s,
+        percentage: insights.percentage,
+        safeBunks: insights.safeBunks,
+        classesNeeded: insights.classesNeeded,
+        badgeColor: insights.badgeColor,
+        message: insights.message
+      };
+    });
+
+    if (this.state.overallAttendance) {
+      const offInsights = this.calculateSubjectInsights(
+        this.state.overallAttendance.attended,
+        this.state.overallAttendance.conducted,
+        newTarget
+      );
+      this.state.overallAttendance.safeBunks = offInsights.safeBunks;
+      this.state.overallAttendance.classesNeeded = offInsights.classesNeeded;
+      this.state.overallAttendance.badgeColor = offInsights.badgeColor;
+    }
+
+    if (this.state.overallWithTT) {
+      const allInsights = this.calculateSubjectInsights(
+        this.state.overallWithTT.attended,
+        this.state.overallWithTT.conducted,
+        newTarget
+      );
+      this.state.overallWithTT.safeBunks = allInsights.safeBunks;
+      this.state.overallWithTT.classesNeeded = allInsights.classesNeeded;
+    }
+
+    this.renderDashboard();
+    this.renderSubjects();
+    this.updateSimulatorCalculations();
+    this.renderReport();
+  }
+
+  calculateSubjectInsights(attended, conducted, targetPct) {
+    if (conducted === 0) {
+      return { percentage: 0, safeBunks: 0, classesNeeded: 0, badgeColor: 'gray', message: 'No classes conducted yet.' };
+    }
+    const pct = round((attended / conducted) * 100, 2);
+    const t = targetPct / 100.0;
+
+    if (pct >= targetPct) {
+      const safeBunks = Math.max(0, Math.floor((attended - t * conducted) / t));
+      const badgeColor = pct >= 80 ? 'green' : 'teal';
+      const message = safeBunks > 0
+        ? `Safe to miss ${safeBunks} more class${safeBunks !== 1 ? 'es' : ''} (≥${Math.round(targetPct)}%).`
+        : `At the margin! Don't miss next class to stay ≥${Math.round(targetPct)}%.`;
+      return { percentage: pct, safeBunks, classesNeeded: 0, badgeColor, message };
+    } else {
+      let needed = 0;
+      if (t >= 1.0) needed = 999;
+      else needed = Math.max(1, Math.ceil((t * conducted - attended) / (1.0 - t)));
+      const badgeColor = pct >= 65 ? 'orange' : 'red';
+      const message = `Need to attend next ${needed} consecutive class${needed !== 1 ? 'es' : ''} to reach ${Math.round(targetPct)}%.`;
+      return { percentage: pct, safeBunks: 0, classesNeeded: needed, badgeColor, message };
+    }
+  }
+
+  switchTab(tabId) {
+    this.state.currentTab = tabId;
+
+    const tabButtons = document.querySelectorAll('.tab-btn');
+    tabButtons.forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-tab') === tabId);
+    });
+
+    const panes = document.querySelectorAll('.tab-pane');
+    panes.forEach(pane => {
+      pane.classList.toggle('active', pane.id === tabId);
+    });
+  }
+
+  renderDashboard() {
+    const off = this.state.overallAttendance || { percentage: 0, attended: 0, conducted: 0, safeBunks: 0, classesNeeded: 0 };
+    const all = this.state.overallWithTT || { percentage: 0, attended: 0, conducted: 0 };
+
+    document.getElementById('kpi-official-pct').textContent = `${off.percentage}%`;
+    const offBar = document.getElementById('kpi-official-bar');
+    if (offBar) {
+      offBar.style.width = `${Math.min(100, off.percentage)}%`;
+      offBar.style.background = off.percentage >= this.state.targetPercentage ? 'var(--emerald)' : (off.percentage >= 65 ? 'var(--amber)' : 'var(--rose)');
+    }
+    const offBadge = document.getElementById('kpi-official-status');
+    if (offBadge) {
+      offBadge.textContent = off.percentage >= this.state.targetPercentage ? 'On Track' : (off.percentage >= 65 ? 'Warning' : 'Critical');
+      offBadge.className = `kpi-badge ${off.percentage >= this.state.targetPercentage ? 'badge-green' : (off.percentage >= 65 ? 'badge-orange' : 'badge-red')}`;
+    }
+    document.getElementById('kpi-official-ratio').textContent = `${off.attended} / ${off.conducted} Core Classes`;
+    const offBunkAdvice = document.getElementById('kpi-official-bunk');
+    if (offBunkAdvice) {
+      if (off.safeBunks > 0) {
+        offBunkAdvice.textContent = `🛡️ Safe to miss ${off.safeBunks} classes`;
+        offBunkAdvice.className = 'bunk-advice';
+      } else if (off.classesNeeded > 0) {
+        offBunkAdvice.textContent = `⚠️ Need +${off.classesNeeded} classes for ${Math.round(this.state.targetPercentage)}%`;
+        offBunkAdvice.className = 'bunk-advice danger';
+      } else {
+        offBunkAdvice.textContent = '⚡ At exact threshold';
+        offBunkAdvice.className = 'bunk-advice warning';
+      }
+    }
+
+    document.getElementById('kpi-overall-pct').textContent = `${all.percentage}%`;
+    const allBar = document.getElementById('kpi-overall-bar');
+    if (allBar) {
+      allBar.style.width = `${Math.min(100, all.percentage)}%`;
+      allBar.style.background = all.percentage >= this.state.targetPercentage ? 'var(--emerald)' : 'var(--amber)';
+    }
+    document.getElementById('kpi-overall-ratio').textContent = `${all.attended} / ${all.conducted} Total Classes`;
+    const allStatus = document.getElementById('kpi-overall-status');
+    if (allStatus) {
+      allStatus.textContent = all.percentage >= this.state.targetPercentage ? 'Safe' : 'Watch Out';
+      allStatus.className = `kpi-badge ${all.percentage >= this.state.targetPercentage ? 'badge-green' : 'badge-orange'}`;
+    }
+
+    const todayList = this.state.todaysClasses || [];
+    document.getElementById('kpi-today-count').textContent = todayList.length;
+    const presentToday = todayList.filter(c => (c.status || '').toLowerCase() === 'present').length;
+    const todayBadge = document.getElementById('kpi-today-present-count');
+    if (todayBadge) {
+      todayBadge.textContent = `${presentToday} Marked Present`;
+      todayBadge.className = presentToday > 0 ? 'kpi-badge badge-green' : 'kpi-badge badge-gray';
+    }
+    document.getElementById('kpi-today-ratio').textContent = `${todayList.length} Periods Scheduled Today`;
+    document.getElementById('today-date-label').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+
+    this.renderTodayClassesList();
+    this.renderQuickSubjects();
+  }
+
+  renderTodayClassesList() {
+    const container = document.getElementById('today-classes-container');
+    if (!container) return;
+
+    if (!this.state.todaysClasses || this.state.todaysClasses.length === 0) {
+      container.innerHTML = `
+        <div style="grid-column: 1 / -1; padding: 2rem; text-align: center; color: var(--text-muted); background: var(--bg-secondary); border-radius: var(--radius-md);">
+          <span style="font-size: 2rem; display: block; margin-bottom: 0.5rem;">🎉</span>
+          <strong>No classes scheduled for today!</strong>
+          <p style="font-size: 0.85rem; margin-top: 0.25rem;">Enjoy your break or consult the weekly timetable.</p>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = this.state.todaysClasses.map(cls => {
+      const st = (cls.status || 'Not Updated').trim();
+      let statusClass = 'not-updated';
+      let badgeHtml = '<span class="period-status-chip badge-gray">Not Updated</span>';
+
+      if (st.toLowerCase() === 'present') {
+        statusClass = 'present';
+        badgeHtml = '<span class="period-status-chip badge-green">✅ Present</span>';
+      } else if (st.toLowerCase() === 'absent') {
+        statusClass = 'absent';
+        badgeHtml = '<span class="period-status-chip badge-red">❌ Absent</span>';
+      } else if (st.toLowerCase() === 'permission') {
+        statusClass = 'permission';
+        badgeHtml = '<span class="period-status-chip badge-orange">📝 Permission</span>';
+      }
+
+      return `
+        <div class="today-period-card ${statusClass}">
+          <div class="period-top">
+            <span class="period-time">⏰ ${cls.time || '00:00:00'}</span>
+            ${badgeHtml}
+          </div>
+          <div class="period-subject">${escapeHtml(cls.subjectName || 'Subject')}</div>
+          ${cls.facultyName ? `<div class="period-faculty">👤 ${escapeHtml(cls.facultyName)}</div>` : ''}
+          ${cls.roomNo ? `<div class="period-room">📍 Room ${escapeHtml(cls.roomNo)}</div>` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+
+  renderQuickSubjects() {
+    const container = document.getElementById('quick-subjects-grid');
+    if (!container) return;
+
+    const coreSubjects = this.state.attendance.slice(0, 4);
+    container.innerHTML = coreSubjects.map(s => this.createSubjectCardHtml(s)).join('');
+  }
+
+  renderSubjects() {
+    const container = document.getElementById('full-subjects-container');
+    if (!container) return;
+
+    if (!this.state.attendance || this.state.attendance.length === 0) {
+      container.innerHTML = `<p style="color:var(--text-muted); text-align:center; padding:2rem;">No subjects found.</p>`;
+      return;
+    }
+
+    container.innerHTML = this.state.attendance.map(s => this.createSubjectCardHtml(s)).join('');
+  }
+
+  createSubjectCardHtml(subject) {
+    const pct = subject.percentage || 0;
+    const isSafe = pct >= this.state.targetPercentage;
+    const isWarning = pct >= 65 && !isSafe;
+    const pctColor = isSafe ? 'var(--emerald)' : (isWarning ? 'var(--amber)' : 'var(--rose)');
+    const barColor = isSafe ? 'var(--emerald)' : (isWarning ? 'var(--amber)' : 'var(--rose)');
+    const predClass = isSafe ? 'prediction-green' : (isWarning ? 'prediction-orange' : 'prediction-red');
+
+    let adviceIcon = isSafe ? '🛡️' : (isWarning ? '⚠️' : '🚨');
+    let adviceText = '';
+
+    if (subject.safeBunks > 0) {
+      adviceText = `Safe to miss <strong>${subject.safeBunks}</strong> more class${subject.safeBunks !== 1 ? 'es' : ''}`;
+    } else if (subject.classesNeeded > 0) {
+      adviceText = `Must attend next <strong>${subject.classesNeeded}</strong> classes to hit ${Math.round(this.state.targetPercentage)}%`;
+    } else {
+      adviceText = `On the limit! Do not miss next lecture.`;
+    }
+
+    return `
+      <div class="subject-card">
+        <div class="subj-header">
+          <div>
+            <span class="subj-code">${escapeHtml(subject.code || 'CORE')}</span>
+            <div class="subj-name">${escapeHtml(subject.subjectName || 'Course')}</div>
+            ${subject.faculty ? `<span style="font-size:0.75rem; color:var(--text-dim); display:block; margin-top:0.2rem;">👨‍🏫 ${escapeHtml(subject.faculty)}</span>` : ''}
+          </div>
+          <div class="subj-pct" style="color: ${pctColor}">${pct}%</div>
+        </div>
+
+        <div>
+          <div class="subj-counts">
+            <span>Attended: <strong>${subject.attended}</strong></span>
+            <span>Total Conducted: <strong>${subject.conducted}</strong></span>
+          </div>
+
+          <div class="progress-bar-wrap">
+            <div class="progress-bar" style="width: ${Math.min(100, pct)}%; background: ${barColor}"></div>
+            <div class="target-marker" style="left: ${this.state.targetPercentage}%" title="${this.state.targetPercentage}% Target"></div>
+          </div>
+
+          <div class="subj-prediction-box ${predClass}">
+            <span>${adviceIcon}</span>
+            <span>${adviceText}</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  renderSimulator() {
+    const container = document.getElementById('simulator-rows-container');
+    if (!container) return;
+
+    container.innerHTML = this.state.attendance.map(s => {
+      const sim = this.state.simulations[s.code] || { attend: 0, bunk: 0 };
+      return `
+        <div class="sim-row" data-code="${escapeHtml(s.code)}">
+          <div class="sim-row-info">
+            <div class="sim-row-name">${escapeHtml(s.subjectName)}</div>
+            <div class="sim-row-stats">Current: ${s.attended}/${s.conducted} (${s.percentage}%)</div>
+          </div>
+
+          <div class="sim-controls">
+            <div class="control-group">
+              <span class="control-label" style="color: var(--emerald);">+ Attend:</span>
+              <button class="counter-btn" onclick="app.adjustSimulation('${escapeHtml(s.code)}', 'attend', -1)">-</button>
+              <span class="counter-val" id="sim-att-${escapeHtml(s.code)}">${sim.attend}</span>
+              <button class="counter-btn" onclick="app.adjustSimulation('${escapeHtml(s.code)}', 'attend', 1)">+</button>
+            </div>
+
+            <div class="control-group">
+              <span class="control-label" style="color: var(--rose);">+ Bunk:</span>
+              <button class="counter-btn" onclick="app.adjustSimulation('${escapeHtml(s.code)}', 'bunk', -1)">-</button>
+              <span class="counter-val" id="sim-bnk-${escapeHtml(s.code)}">${sim.bunk}</span>
+              <button class="counter-btn" onclick="app.adjustSimulation('${escapeHtml(s.code)}', 'bunk', 1)">+</button>
+            </div>
+
+            <div class="sim-result-badge">
+              <span class="sim-new-pct" id="sim-pct-${escapeHtml(s.code)}">${s.percentage}%</span>
+              <span class="sim-diff" id="sim-diff-${escapeHtml(s.code)}">+0.0%</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    this.updateSimulatorCalculations();
+  }
+
+  adjustSimulation(code, type, delta) {
+    if (!this.state.simulations[code]) {
+      this.state.simulations[code] = { attend: 0, bunk: 0 };
+    }
+    const current = this.state.simulations[code][type];
+    const newVal = Math.max(0, current + delta);
+    this.state.simulations[code][type] = newVal;
+
+    const valEl = document.getElementById(`sim-${type === 'attend' ? 'att' : 'bnk'}-${code}`);
+    if (valEl) valEl.textContent = newVal;
+
+    this.updateSimulatorCalculations();
+  }
+
+  resetSimulations() {
+    this.state.simulations = {};
+    if (this.state.attendance) {
+      this.state.attendance.forEach(s => {
+        this.state.simulations[s.code] = { attend: 0, bunk: 0 };
+      });
+    }
+    const simPane = document.getElementById('tab-simulator');
+    if (simPane && simPane.classList.contains('active')) {
+      this.renderSimulator();
+    } else {
+      this.updateSimulatorCalculations();
+    }
+  }
+
+  updateSimulatorCalculations() {
+    if (!this.state.attendance || this.state.attendance.length === 0) return;
+
+    let totAttOff = 0;
+    let totCondOff = 0;
+    let sumOffPct = 0;
+    let countOff = 0;
+
+    this.state.attendance.forEach(s => {
+      const code = s.code;
+      const sim = this.state.simulations[code] || { attend: 0, bunk: 0 };
+      const newAtt = s.attended + sim.attend;
+      const newCond = s.conducted + sim.attend + sim.bunk;
+      const newPct = newCond > 0 ? round((newAtt / newCond) * 100, 2) : 0;
+      const diff = round(newPct - s.percentage, 2);
+
+      const pctEl = document.getElementById(`sim-pct-${code}`);
+      const diffEl = document.getElementById(`sim-diff-${code}`);
+
+      if (pctEl) {
+        pctEl.textContent = `${newPct}%`;
+        pctEl.style.color = newPct >= this.state.targetPercentage ? 'var(--emerald)' : (newPct >= 65 ? 'var(--amber)' : 'var(--rose)');
+      }
+      if (diffEl) {
+        diffEl.textContent = `${diff >= 0 ? '+' : ''}${diff}%`;
+        diffEl.style.color = diff >= 0 ? 'var(--emerald)' : 'var(--rose)';
+      }
+
+      const isTT = ['TECHNICALTRAINING', 'APTITUDE', 'SOFTSKILLS', 'TT'].includes(code.toUpperCase());
+      if (!isTT) {
+        totAttOff += newAtt;
+        totCondOff += newCond;
+        sumOffPct += newPct;
+        countOff++;
+      }
+    });
+
+    const projectedOffPct = countOff > 0 ? round(sumOffPct / countOff, 2) : 0;
+    const currentOffPct = this.state.overallAttendance ? this.state.overallAttendance.percentage : 0;
+    const netDelta = round(projectedOffPct - currentOffPct, 2);
+
+    const currEl = document.getElementById('sim-current-pct');
+    const projEl = document.getElementById('sim-projected-pct');
+    const deltaEl = document.getElementById('sim-delta-pct');
+
+    if (currEl) currEl.textContent = `${currentOffPct}%`;
+    if (projEl) {
+      projEl.textContent = `${projectedOffPct}%`;
+      projEl.style.color = projectedOffPct >= this.state.targetPercentage ? 'var(--emerald)' : 'var(--rose)';
+    }
+    if (deltaEl) {
+      deltaEl.textContent = `${netDelta >= 0 ? '+' : ''}${netDelta}%`;
+      deltaEl.style.color = netDelta >= 0 ? 'var(--emerald)' : 'var(--rose)';
+    }
+  }
+
+  renderTimetable() {
+    const container = document.getElementById('timetable-schedule-container');
+    if (!container) return;
+
+    const tt = this.state.weeklyTimetable || {};
+    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const activeDay = this.state.selectedTimetableDay;
+
+    const daysToRender = activeDay === 'All' ? days.filter(d => tt[d] && tt[d].length > 0) : [activeDay];
+
+    if (daysToRender.length === 0 || !daysToRender.some(d => tt[d] && tt[d].length > 0)) {
+      container.innerHTML = `
+        <div style="padding: 3rem; text-align: center; color: var(--text-muted); background: var(--bg-secondary); border-radius: var(--radius-md);">
+          <span style="font-size: 2rem; display: block; margin-bottom: 0.5rem;">📅</span>
+          <strong>No classes scheduled for ${activeDay}.</strong>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = daysToRender.map(day => {
+      const classes = tt[day] || [];
+      if (classes.length === 0) return '';
+
+      return `
+        <div class="day-schedule-block">
+          <h4>📌 ${day} (${classes.length} Periods)</h4>
+          <div class="day-periods-grid">
+            ${classes.map(c => `
+              <div class="tt-period-card">
+                <div class="tt-time">⏰ ${c.time || '00:00:00'}</div>
+                <div class="tt-subject">${escapeHtml(c.subjectName)}</div>
+                <div class="tt-meta">
+                  ${c.code ? `<span class="subj-code" style="margin-right:0.4rem;">${escapeHtml(c.code)}</span>` : ''}
+                  ${c.roomNo ? `<span>📍 ${escapeHtml(c.roomNo)}</span>` : ''}
+                </div>
+                ${c.facultyName ? `<div style="font-size:0.75rem; color:var(--text-dim); margin-top:0.35rem;">👤 ${escapeHtml(c.facultyName)}</div>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  renderReport() {
+    const container = document.getElementById('printable-report');
+    if (!container) return;
+
+    const student = this.state.student || {};
+    const off = this.state.overallAttendance || { percentage: 0, attended: 0, conducted: 0 };
+    const dateStr = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+
+    container.innerHTML = `
+      <div class="report-header">
+        <div>
+          <h2 style="font-size: 1.4rem; font-weight: 800; margin-bottom: 0.25rem;">MADANAPALLE INSTITUTE OF TECHNOLOGY & SCIENCE</h2>
+          <p style="font-size: 0.85rem; color: var(--text-muted);">GEMS IMS - Official Cumulative Student Attendance Statement</p>
+        </div>
+        <div style="text-align: right; font-size: 0.8rem; color: var(--text-muted);">
+          <div><strong>Date:</strong> ${dateStr}</div>
+          <div><strong>Status:</strong> Active Enrolled</div>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; background: var(--bg-card); padding: 1rem; border-radius: var(--radius-sm);">
+        <div><span style="color:var(--text-dim); font-size:0.75rem;">STUDENT NAME</span><br><strong>${escapeHtml(student.name || 'Student')}</strong></div>
+        <div><span style="color:var(--text-dim); font-size:0.75rem;">ROLL / USN</span><br><strong>${escapeHtml(student.usn || student.id || '')}</strong></div>
+        <div><span style="color:var(--text-dim); font-size:0.75rem;">ACADEMIC CORE ATTENDANCE</span><br><strong style="font-size:1.1rem; color: ${off.percentage >= this.state.targetPercentage ? 'var(--emerald)' : 'var(--rose)'};">${off.percentage}%</strong></div>
+      </div>
+
+      <table class="report-table">
+        <thead>
+          <tr>
+            <th>Course Code</th>
+            <th>Course Title</th>
+            <th style="text-align: center;">Attended</th>
+            <th style="text-align: center;">Conducted</th>
+            <th style="text-align: center;">Percentage</th>
+            <th>Target Advice (${Math.round(this.state.targetPercentage)}%)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${this.state.attendance.map(s => `
+            <tr>
+              <td><code>${escapeHtml(s.code || '')}</code></td>
+              <td><strong>${escapeHtml(s.subjectName)}</strong></td>
+              <td style="text-align: center;">${s.attended}</td>
+              <td style="text-align: center;">${s.conducted}</td>
+              <td style="text-align: center; font-weight: bold; color: ${s.percentage >= this.state.targetPercentage ? 'var(--emerald)' : 'var(--rose)'};">${s.percentage}%</td>
+              <td>${escapeHtml(s.message)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+        <tfoot>
+          <tr style="font-weight: bold; background: var(--bg-card);">
+            <td colspan="2">Official Core Academic Total</td>
+            <td style="text-align: center;">${off.attended}</td>
+            <td style="text-align: center;">${off.conducted}</td>
+            <td style="text-align: center; color: var(--emerald);">${off.percentage}%</td>
+            <td>${off.percentage >= this.state.targetPercentage ? '✅ Eligible for Semester Exams' : '⚠️ Attendance Shortage Warning'}</td>
+          </tr>
+        </tfoot>
+      </table>
+    `;
+  }
+
+  exportJSON() {
+    const studentData = this.state.student ? { ...this.state.student } : null;
+    if (studentData) {
+      delete studentData.department;
+      delete studentData.branch;
+      delete studentData.year;
+    }
+
+    const dataToExport = {
+      app: 'MITS CAMPUS WEB',
+      student: studentData,
+      overallAttendance: this.state.overallAttendance,
+      attendance: this.state.attendance,
+      todaysClasses: this.state.todaysClasses,
+      weeklyTimetable: this.state.weeklyTimetable,
+      targetPercentage: this.state.targetPercentage,
+      exportedAt: new Date().toISOString()
+    };
+
+    const blob = new Blob([JSON.stringify(dataToExport, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `MITSCampusWeb_Attendance_${this.state.student ? (this.state.student.usn || this.state.student.id) : 'export'}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function round(val, decimals = 2) {
+  const factor = Math.pow(10, decimals);
+  return Math.round(val * factor) / factor;
+}
+
+function jsonParseSafe(str) {
+  try {
+    return JSON.parse(str);
+  } catch (e) {
+    return null;
+  }
+}
+
+const app = new WebCampusApp();

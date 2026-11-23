@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 386 48" width="386" height="48" style="display:inline-block; vertical-align:middle;">
+  <defs>
+    <!-- Deep space backdrop gradient identical to the reference image -->
+    <radialGradient id="spaceGlow" cx="50%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#151238" />
+      <stop offset="45%" stop-color="#0a0a1a" />
+      <stop offset="100%" stop-color="#020206" />
+    </radialGradient>
+
+    <!-- Multi-stage futuristic neon/circuit bloom filter -->
+    <filter id="circuitBloom" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="0.8" result="tightGlow" />
+      <feGaussianBlur stdDeviation="2.5" result="softBloom" />
+      <feMerge>
+        <feMergeNode in="softBloom" />
+        <feMergeNode in="tightGlow" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <style>
+    .tech-circuit {
+      stroke: #ffffff;
+      stroke-width: 3.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+    }
+    .tech-dot {
+      fill: #ffffff;
+    }
+  </style>
+
+  <!-- Deep dark space background capsule -->
+  <rect width="386" height="48" rx="8" fill="url(#spaceGlow)" />
+
+  <!-- Subtle circuit tech ambient dots in background -->
+  <circle cx="8" cy="8" r="1" fill="#4f46e5" opacity="0.6" />
+  <circle cx="378" cy="8" r="1" fill="#4f46e5" opacity="0.6" />
+  <circle cx="8" cy="40" r="1" fill="#4f46e5" opacity="0.6" />
+  <circle cx="378" cy="40" r="1" fill="#4f46e5" opacity="0.6" />
+
+  <!-- The Circuit Wordmark: MITS CAMPUS WEB -->
+  <g filter="url(#circuitBloom)" transform="translate(0, 1)">
+    <path class="tech-circuit" d="M 14,36 L 14,10 L 26,25 L 38,10 L 38,36" /> <circle class="tech-dot" cx="14" cy="10" r="2.4" /> <circle class="tech-dot" cx="26" cy="25" r="2.8" /> <circle class="tech-dot" cx="38" cy="10" r="2.4" /> <path class="tech-circuit" d="M 48,12 L 48,36" /> <circle class="tech-dot" cx="48" cy="8" r="2.7" /> <circle class="tech-dot" cx="48" cy="36" r="2.3" /> <path class="tech-circuit" d="M 64,10 L 80,10" /> <path class="tech-circuit" d="M 72,10 L 72,36" /> <circle class="tech-dot" cx="60" cy="10" r="2.8" /> <circle class="tech-dot" cx="80" cy="10" r="2.2" /> <path class="tech-circuit" d="M 103,14 C 103,10 89,10 89,17 C 89,23 104,23 104,30 C 104,36 89,36 89,32" /> <circle class="tech-dot" cx="103" cy="14" r="2.6" /> <circle class="tech-dot" cx="89" cy="32" r="2.6" /> <circle class="tech-dot" cx="114" cy="23" r="1.8" /> <path class="tech-circuit" d="M 139,14 C 139,10 125,10 125,23 C 125,36 139,36 139,32" /> <circle class="tech-dot" cx="139" cy="14" r="2.6" /> <circle class="tech-dot" cx="139" cy="32" r="2.6" /> <path class="tech-circuit" d="M 149,36 L 159,10 L 169,36" /> <path class="tech-circuit" d="M 153,26 L 165,26" /> <circle class="tech-dot" cx="159" cy="8" r="2.8" /> <circle class="tech-dot" cx="159" cy="26" r="2.5" /> <path class="tech-circuit" d="M 177,36 L 177,10 L 189,25 L 201,10 L 201,36" /> <circle class="tech-dot" cx="177" cy="10" r="2.4" /> <circle class="tech-dot" cx="189" cy="25" r="2.8" /> <circle class="tech-dot" cx="201" cy="10" r="2.4" /> <path class="tech-circuit" d="M 208,36 L 208,10 L 220,10 C 226,10 226,16 226,18 C 226,23 222,24 L 208,24" /> <circle class="tech-dot" cx="220" cy="18" r="2.5" /> <circle class="tech-dot" cx="208" cy="36" r="2.3" /> <path class="tech-circuit" d="M 236,10 L 236,27 C 236,36 250,36 250,27 L 250,10" /> <circle class="tech-dot" cx="236" cy="10" r="2.6" /> <circle class="tech-dot" cx="250" cy="10" r="2.6" /> <path class="tech-circuit" d="M 275,14 C 275,10 261,10 261,17 C 261,23 276,23 276,30 C 276,36 261,36 261,32" /> <circle class="tech-dot" cx="275" cy="14" r="2.6" /> <circle class="tech-dot" cx="261" cy="32" r="2.6" /> <circle class="tech-dot" cx="286" cy="23" r="1.8" /> <path class="tech-circuit" d="M 296,10 L 301,36 L 308,19 L 315,36 L 320,10" /> <circle class="tech-dot" cx="296" cy="10" r="2.4" /> <circle class="tech-dot" cx="308" cy="19" r="2.7" /> <circle class="tech-dot" cx="320" cy="10" r="2.4" /> <path class="tech-circuit" d="M 328,10 L 328,36" /> <path class="tech-circuit" d="M 328,10 L 345,10" /> <path class="tech-circuit" d="M 328,23 L 341,23" /> <path class="tech-circuit" d="M 328,36 L 345,36" /> <circle class="tech-dot" cx="345" cy="10" r="2.3" /> <circle class="tech-dot" cx="341" cy="23" r="2.3" /> <circle class="tech-dot" cx="345" cy="36" r="2.3" /> <path class="tech-circuit" d="M 353,36 L 353,10 L 363,10 C 369,10 369,16 369,17 C 369,22 365,23 L 353,23" /> <path class="tech-circuit" d="M 353,23 L 364,23 C 370,23 371,28 371,30 C 371,36 366,36 L 353,36" /> <circle class="tech-dot" cx="369" cy="32" r="2.5" />
+  </g>
+</svg>

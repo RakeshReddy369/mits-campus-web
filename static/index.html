@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>MITS CAMPUS WEB - Smart College Attendance & Timetable</title>
+  
+  <!-- Progressive Web App (PWA) & Mobile Manifest -->
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#121316">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="MITS CAMPUS WEB">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  
+  <link rel="stylesheet" href="styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body class="theme-dark">
+  <!-- Top Navigation Bar -->
+  <header class="navbar">
+    <div class="nav-brand">
+      <a href="/" class="brand-link" style="text-decoration: none; display: flex; align-items: center; gap: 0.6rem;">
+        <img src="/icons/mits_campus_web_logo.svg" alt="MITS CAMPUS WEB" class="brand-tech-logo-img" />
+      </a>
+      <div class="brand-text hidden-mobile">
+        <span class="brand-subtitle">Attendance Portal</span>
+      </div>
+    </div>
+
+    <!-- Active Student Bar (Shown when authenticated) -->
+    <div id="nav-student-profile" class="nav-student-profile hidden">
+      <div class="student-avatar" id="nav-avatar">SR</div>
+      <div class="student-meta">
+        <span class="student-name" id="nav-student-name">Student</span>
+        <span class="student-usn" id="nav-student-usn">USN</span>
+      </div>
+    </div>
+
+    <div class="nav-actions">
+      <!-- Target Goal Badge / Quick Selector -->
+      <div class="target-control-pill" id="target-pill" title="Target Attendance Goal">
+        <span class="pill-label">Goal:</span>
+        <select id="global-target-select" class="target-dropdown">
+          <option value="65">65%</option>
+          <option value="70">70%</option>
+          <option value="75" selected>75% (Mandatory)</option>
+          <option value="80">80%</option>
+          <option value="85">85% (Dean's List)</option>
+        </select>
+      </div>
+
+      <!-- PWA Install Button (Always visible for 1-click install) -->
+      <button id="btn-pwa-install" class="btn btn-primary btn-sm pwa-install-btn" title="Install MITS CAMPUS WEB App">
+        <span>📲 Install App</span>
+      </button>
+
+      <!-- Mobile Wi-Fi Connect Button -->
+      <button id="btn-open-mobile-modal" class="btn btn-outline btn-sm mobile-pill-btn" title="Open on Mobile / Wi-Fi">
+        <span>📱 Phone Access</span>
+      </button>
+
+      <!-- Theme Switcher -->
+      <button id="theme-toggle" class="icon-btn" title="Toggle Dark/Light Mode">
+        <span id="theme-icon">🌙</span>
+      </button>
+
+      <!-- Logout / Switch Student -->
+      <button id="btn-logout" class="btn btn-outline btn-sm hidden">
+        <span>Logout</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="main-container">
+
+    <!-- ========================================== -->
+    <!-- VIEW 1: AUTHENTICATION / LOGIN SCREEN -->
+    <!-- ========================================== -->
+    <section id="view-login" class="view-section active">
+      <div class="login-wrapper">
+        <div class="login-card glass-card">
+          <div class="login-header">
+            <div class="login-tech-banner">
+              <img src="/icons/mits_campus_web_logo.svg" alt="MITS CAMPUS WEB" class="login-tech-logo" />
+            </div>
+            <div class="login-badge">MITS IMS / GEMS Portal</div>
+            <h2>Welcome to MITS CAMPUS WEB</h2>
+            <p>Access your real-time attendance, live period status, and smart safe-bunk predictions.</p>
+          </div>
+
+          <!-- Scanner / In-App Browser Guidance Banner -->
+          <div id="scanner-help-banner" class="scanner-help-banner">
+            <div class="scanner-help-header">
+              <span class="scanner-icon">💡</span>
+              <div class="scanner-text">
+                <strong>Scanned QR from Phone Camera?</strong>
+                <span>Don't see browser 3 dots (⋮)? Tap <strong>Open in Chrome / Browser</strong> (<code>🌐</code> or <code>↗</code> or <code>🧭</code>) in the corner to install.</span>
+              </div>
+            </div>
+            <button type="button" id="btn-close-scanner-help" class="scanner-close-btn" aria-label="Dismiss">&times;</button>
+          </div>
+
+          <form id="form-login" class="login-form">
+            <div class="form-group">
+              <label for="input-username">USN / Roll Number / User ID</label>
+              <div class="input-icon-wrap">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                <input type="text" id="input-username" placeholder="e.g. 21691A05B4" required autocomplete="username">
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="input-password">GEMS Portal Password</label>
+              <div class="input-icon-wrap">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <input type="password" id="input-password" placeholder="Enter your portal password" required autocomplete="current-password">
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group half">
+                <label for="input-target">Target Goal</label>
+                <select id="input-target" class="form-select">
+                  <option value="75" selected>75% (Minimum Standard)</option>
+                  <option value="80">80% (Comfortable)</option>
+                  <option value="85">85% (Scholarship/Dean)</option>
+                  <option value="70">70% (Condonation)</option>
+                </select>
+              </div>
+              <div class="form-group half checkbox-group">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="input-remember" checked>
+                  <span>Remember Session</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="login-error" class="alert alert-error hidden"></div>
+
+            <button type="submit" id="btn-submit-login" class="btn btn-primary btn-block">
+              <span class="btn-text">Log In with GEMS</span>
+              <div class="spinner hidden" id="login-spinner"></div>
+            </button>
+          </form>
+
+          <div class="divider"><span>OR</span></div>
+
+          <!-- Instant Demo Launch Button -->
+          <div class="demo-box">
+            <p class="demo-caption">Want to test the app without credentials?</p>
+            <button id="btn-launch-demo" class="btn btn-demo btn-block">
+              <span>🚀 Launch Instant Demo Student</span>
+            </button>
+          </div>
+
+          <!-- Install as Mobile App Banner on Login -->
+          <div class="login-pwa-banner" id="login-pwa-banner">
+            <div class="pwa-badge-icon">📲</div>
+            <div class="pwa-badge-text">
+              <strong>Install as Mobile App</strong>
+              <span>Add MITS CAMPUS WEB to your phone home screen for 1-tap fast access</span>
+            </div>
+            <button type="button" id="btn-login-install" class="btn btn-primary btn-xs">Install / Guide</button>
+          </div>
+
+          <div class="login-footer">
+            <div class="feature-pills">
+              <span>⚡ Real-Time Today Sync</span>
+              <span>🎯 Safe-Bunk Calculator</span>
+              <span>📅 Full Weekly Timetable</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- VIEW 2: LOGGED-IN DASHBOARD & APP -->
+    <!-- ========================================== -->
+    <section id="view-dashboard" class="view-section hidden">
+      <!-- Sub-Navigation Tabs -->
+      <nav class="sub-nav">
+        <button class="tab-btn active" data-tab="tab-overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          <span>Dashboard</span>
+        </button>
+        <button class="tab-btn" data-tab="tab-subjects">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span>Subjects & Bunk Calc</span>
+        </button>
+        <button class="tab-btn" data-tab="tab-simulator">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+          <span>What-If Simulator</span>
+        </button>
+        <button class="tab-btn" data-tab="tab-timetable">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          <span>Weekly Timetable</span>
+        </button>
+        <button class="tab-btn" data-tab="tab-report">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+          <span>Export & Print</span>
+        </button>
+      </nav>
+
+      <!-- Student Banner -->
+      <div class="student-hero-banner glass-card">
+        <div class="hero-left">
+          <div class="badge-tag" id="hero-badge">Verified Student</div>
+          <h1 id="hero-student-name">Sai Kumar Reddy</h1>
+          <p id="hero-student-details">21691A28B4 • MITS IMS Student Portal</p>
+          <div class="hero-tags">
+            <span class="hero-chip">🏛️ MITS IMS Connected</span>
+            <span class="hero-chip" id="hero-sync-time">🕒 Updated Just Now</span>
+            <span class="hero-chip" id="demo-indicator-chip" style="display:none; background:#7c3aed; color:#fff;">✨ Demo Mode</span>
+          </div>
+        </div>
+        <div class="hero-right">
+          <button id="btn-refresh-data" class="btn btn-outline" title="Refresh Live Data from GEMS">
+            <svg id="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            <span>Refresh Live Data</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Real-Time Sync Alert Banner -->
+      <div id="live-credit-alert" class="alert alert-info hidden">
+        <span class="alert-icon">✨</span>
+        <div class="alert-body">
+          <strong>Smart Real-Time Sync Applied:</strong>
+          <span id="live-credit-msg">Today's classes marked Present have been credited into your attendance before the college midnight sync.</span>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- TAB 1: OVERVIEW DASHBOARD -->
+      <!-- ========================================== -->
+      <div id="tab-overview" class="tab-pane active">
+        <!-- KPI Cards Grid -->
+        <div class="kpi-grid">
+          <!-- Card 1: Official Attendance -->
+          <div class="kpi-card glass-card card-primary">
+            <div class="kpi-header">
+              <span class="kpi-label">Official Core Attendance</span>
+              <span class="kpi-sub-label">Excludes TT/SoftSkills</span>
+            </div>
+            <div class="kpi-body">
+              <div class="kpi-value-wrap">
+                <span class="kpi-number" id="kpi-official-pct">0%</span>
+                <span class="kpi-badge" id="kpi-official-status">On Track</span>
+              </div>
+              <div class="progress-bar-wrap">
+                <div class="progress-bar" id="kpi-official-bar" style="width: 0%"></div>
+                <div class="target-marker" style="left: 75%" title="75% Target"></div>
+              </div>
+              <div class="kpi-footer">
+                <span id="kpi-official-ratio">0 / 0 Classes Attended</span>
+                <span id="kpi-official-bunk" class="bunk-advice">Calculating...</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Overall Attendance -->
+          <div class="kpi-card glass-card">
+            <div class="kpi-header">
+              <span class="kpi-label">Overall Attendance</span>
+              <span class="kpi-sub-label">All Courses & Labs</span>
+            </div>
+            <div class="kpi-body">
+              <div class="kpi-value-wrap">
+                <span class="kpi-number" id="kpi-overall-pct">0%</span>
+                <span class="kpi-badge" id="kpi-overall-status">Safe</span>
+              </div>
+              <div class="progress-bar-wrap">
+                <div class="progress-bar" id="kpi-overall-bar" style="width: 0%"></div>
+                <div class="target-marker" style="left: 75%"></div>
+              </div>
+              <div class="kpi-footer">
+                <span id="kpi-overall-ratio">0 / 0 Total Classes</span>
+                <span id="kpi-overall-bunk" class="bunk-advice">--</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3: Today's Status -->
+          <div class="kpi-card glass-card">
+            <div class="kpi-header">
+              <span class="kpi-label">Today's Class Schedule</span>
+              <span class="kpi-sub-label" id="today-date-label">Today</span>
+            </div>
+            <div class="kpi-body">
+              <div class="kpi-value-wrap">
+                <span class="kpi-number" id="kpi-today-count">0</span>
+                <span class="kpi-badge badge-gray" id="kpi-today-present-count">0 Marked</span>
+              </div>
+              <p class="kpi-summary-text" id="kpi-today-summary">Check today's periods and live marking status below.</p>
+              <div class="kpi-footer">
+                <span id="kpi-today-ratio">0 Scheduled Today</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Today's Schedule Live Section -->
+        <div class="section-card glass-card">
+          <div class="section-header">
+            <div>
+              <h3>📅 Today's Classes & Live Marking</h3>
+              <p class="section-sub">Live period status streamed directly from the GEMS portal</p>
+            </div>
+            <div class="status-legend">
+              <span class="legend-item"><span class="dot dot-green"></span> Present</span>
+              <span class="legend-item"><span class="dot dot-red"></span> Absent</span>
+              <span class="legend-item"><span class="dot dot-amber"></span> Permission</span>
+              <span class="legend-item"><span class="dot dot-gray"></span> Not Conducted Yet</span>
+            </div>
+          </div>
+
+          <div id="today-classes-container" class="today-classes-grid">
+            <!-- Dynamic Today Cards inserted here -->
+          </div>
+        </div>
+
+        <!-- Subject Overview Quick Cards -->
+        <div class="section-card glass-card">
+          <div class="section-header">
+            <div>
+              <h3>📚 Academic Course Performance</h3>
+              <p class="section-sub">Quick view of all registered courses and safe-cut allowances</p>
+            </div>
+            <button class="btn btn-outline btn-sm" onclick="app.switchTab('tab-subjects')">
+              <span>View Full Analytics &rarr;</span>
+            </button>
+          </div>
+          <div id="quick-subjects-grid" class="subjects-grid">
+            <!-- Quick subject cards -->
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- TAB 2: SUBJECTS & BUNK CALCULATOR -->
+      <!-- ========================================== -->
+      <div id="tab-subjects" class="tab-pane">
+        <div class="section-card glass-card">
+          <div class="section-header">
+            <div>
+              <h3>🎯 Course Attendance & Safe-Bunk Calculator</h3>
+              <p class="section-sub">Detailed breakdown of how many classes you can afford to miss or need to attend.</p>
+            </div>
+            <div class="target-inline-control">
+              <label for="slider-target">Target Attendance: <strong id="lbl-target-slider">75%</strong></label>
+              <input type="range" id="slider-target" min="50" max="95" step="1" value="75">
+            </div>
+          </div>
+
+          <div id="full-subjects-container" class="full-subjects-grid">
+            <!-- Cards rendered by JS -->
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- TAB 3: WHAT-IF SIMULATOR -->
+      <!-- ========================================== -->
+      <div id="tab-simulator" class="tab-pane">
+        <div class="section-card glass-card">
+          <div class="section-header">
+            <div>
+              <h3>🔮 Attendance "What-If" Projection Simulator</h3>
+              <p class="section-sub">Simulate attending or bunking upcoming classes and immediately see how your percentages will change!</p>
+            </div>
+            <button id="btn-reset-simulator" class="btn btn-outline btn-sm">
+              <span>Reset Simulations</span>
+            </button>
+          </div>
+
+          <div class="sim-banner glass-card">
+            <div class="sim-metric">
+              <span class="sim-label">Current Official</span>
+              <span class="sim-val" id="sim-current-pct">75.0%</span>
+            </div>
+            <div class="sim-arrow">&rarr;</div>
+            <div class="sim-metric">
+              <span class="sim-label">Projected Official</span>
+              <span class="sim-val highlight" id="sim-projected-pct">75.0%</span>
+            </div>
+            <div class="sim-metric">
+              <span class="sim-label">Net Change</span>
+              <span class="sim-val" id="sim-delta-pct">+0.0%</span>
+            </div>
+          </div>
+
+          <div id="simulator-rows-container" class="simulator-rows">
+            <!-- Rendered by JS -->
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- TAB 4: WEEKLY TIMETABLE -->
+      <!-- ========================================== -->
+      <div id="tab-timetable" class="tab-pane">
+        <div class="section-card glass-card">
+          <div class="section-header">
+            <div>
+              <h3>🗓️ Weekly Class Timetable & Schedule</h3>
+              <p class="section-sub">Official period schedule with lecture halls and faculty assignments</p>
+            </div>
+            <div class="day-filters" id="timetable-day-filters">
+              <button class="day-pill active" data-day="All">All Days</button>
+              <button class="day-pill" data-day="Monday">Monday</button>
+              <button class="day-pill" data-day="Tuesday">Tuesday</button>
+              <button class="day-pill" data-day="Wednesday">Wednesday</button>
+              <button class="day-pill" data-day="Thursday">Thursday</button>
+              <button class="day-pill" data-day="Friday">Friday</button>
+              <button class="day-pill" data-day="Saturday">Saturday</button>
+            </div>
+          </div>
+
+          <div id="timetable-schedule-container" class="timetable-grid">
+            <!-- Timetable cards rendered by JS -->
+          </div>
+        </div>
+      </div>
+
+      <!-- ========================================== -->
+      <!-- TAB 5: EXPORT & PRINT -->
+      <!-- ========================================== -->
+      <div id="tab-report" class="tab-pane">
+        <div class="section-card glass-card">
+          <div class="section-header">
+            <div>
+              <h3>📄 Attendance Summary Report</h3>
+              <p class="section-sub">Official-style attendance statement ready for printing or digital archiving</p>
+            </div>
+            <div class="report-actions">
+              <button class="btn btn-primary btn-sm" onclick="window.print()">
+                <span>🖨️ Print / Save as PDF</span>
+              </button>
+              <button class="btn btn-outline btn-sm" id="btn-export-json">
+                <span>💾 Export JSON</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="printable-report" class="printable-report-card">
+            <!-- Dynamic report template -->
+          </div>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <div class="footer-content">
+      <span>🎓 <strong>MITS CAMPUS WEB</strong> • Developed for MITS & Engineering Colleges</span>
+      <span class="footer-credits">Data synchronized with GEMS IMS</span>
+    </div>
+  </footer>
+
+  <!-- Floating Mobile Install Action Bar (Always visible at bottom on phone) -->
+  <aside id="mobile-pwa-bottom-bar" class="mobile-pwa-bar">
+    <div class="mobile-pwa-bar-content">
+      <img src="/icons/icon-192.png" alt="App Icon" class="mobile-bar-icon" />
+      <div class="mobile-bar-info">
+        <strong>MITS CAMPUS WEB</strong>
+        <span>1-Tap Launch & Offline Access</span>
+      </div>
+      <button type="button" id="btn-mobile-bar-install" class="btn btn-primary btn-sm mobile-bar-btn">
+        📲 Install / Add
+      </button>
+    </div>
+  </aside>
+
+  <!-- Mobile Wi-Fi Connect Modal -->
+  <div id="modal-mobile-access" class="modal-backdrop hidden">
+    <div class="modal-card glass-card">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <span class="modal-icon">📱</span>
+          <h3>Open MITS CAMPUS WEB on Phone</h3>
+        </div>
+        <button id="btn-close-modal" class="modal-close-btn" aria-label="Close Modal">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="wifi-badge">
+          <span class="wifi-dot"></span>
+          <span>Ensure laptop & phone are on the <strong>same Wi-Fi network</strong></span>
+        </div>
+
+        <div class="qr-section">
+          <div class="qr-box" id="qrcode-box">
+            <div id="mobile-qrcode-svg"></div>
+          </div>
+          <p class="qr-instruction">📷 Point your phone camera at the QR code to open instantly</p>
+        </div>
+
+        <div class="qr-url-highlight">
+          <span class="url-label">👉 OR TYPE THIS IN YOUR PHONE'S CHROME / SAFARI:</span>
+          <div class="big-url-display" id="big-url-display">Loading...</div>
+        </div>
+
+        <div class="url-copy-box">
+          <input type="text" id="mobile-url-input" class="url-input" readonly value="Loading..." />
+          <button id="btn-copy-mobile-url" class="btn btn-primary btn-sm">
+            <span id="copy-btn-text">📋 Copy Link</span>
+          </button>
+        </div>
+
+        <div id="modal-pwa-install-box" class="modal-install-banner">
+          <div class="install-banner-text">
+            <strong>📲 Add to Home Screen</strong>
+            <span>Launch MITS CAMPUS WEB with 1 tap like an app</span>
+          </div>
+          <button id="btn-modal-install" class="btn btn-primary btn-sm">
+            <span>Install App</span>
+          </button>
+        </div>
+
+        <div class="mobile-app-tips">
+          <div class="tip-row">
+            <strong>🤖 Android (Chrome):</strong> Tap <code>⋮</code> &rarr; <em>Add to Home screen</em> for a full-screen app.
+          </div>
+          <div class="tip-row">
+            <strong>🍎 iPhone (Safari):</strong> Tap <em>Share</em> <code>📤</code> &rarr; <em>Add to Home Screen</em>.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dedicated PWA Install Guide Modal -->
+  <div id="modal-install-guide" class="modal-backdrop hidden">
+    <div class="modal-card glass-card install-guide-card">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <span class="modal-icon">📲</span>
+          <h3>Install MITS CAMPUS WEB App</h3>
+        </div>
+        <button id="btn-close-install-modal" class="modal-close-btn" aria-label="Close Modal">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="app-identity-banner">
+          <img src="/icons/icon-192.png" alt="App Icon" class="app-identity-icon" />
+          <div class="app-identity-info">
+            <div class="app-identity-title">MITS CAMPUS WEB</div>
+            <div class="app-identity-meta">Smart Attendance & Academic Timetable • Progressive Web App</div>
+          </div>
+        </div>
+
+        <div id="native-install-prompt-box" class="native-prompt-cta hidden">
+          <button id="btn-native-prompt" class="btn btn-primary btn-block">
+            <span>⚡ Click to Install MITS CAMPUS WEB Now</span>
+          </button>
+          <div class="divider" style="margin: 1rem 0 0.5rem;"><span>OR FOLLOW MANUAL STEPS</span></div>
+        </div>
+
+        <div class="install-steps-tabs">
+          <div class="install-platform-card">
+            <div class="platform-header">
+              <span class="platform-icon">🤖</span>
+              <strong>Android (Chrome / Brave / Edge)</strong>
+            </div>
+            <ol class="step-list">
+              <li>Tap the <strong>three dots</strong> (<code>⋮</code>) menu in the top right corner.</li>
+              <li>Tap <strong>"Add to Home screen"</strong> or <strong>"Install app"</strong>.</li>
+              <li>Confirm by tapping <strong>Install</strong>. MITS CAMPUS WEB will appear on your phone's home screen with its custom icon!</li>
+            </ol>
+          </div>
+
+          <div class="install-platform-card">
+            <div class="platform-header">
+              <span class="platform-icon">🍎</span>
+              <strong>iPhone & iPad (Safari)</strong>
+            </div>
+            <ol class="step-list">
+              <li>Tap the <strong>Share</strong> button (<code>📤</code> square with arrow up) at the bottom.</li>
+              <li>Scroll down in the share sheet and tap <strong>"Add to Home Screen"</strong> (<code>➕</code>).</li>
+              <li>Tap <strong>Add</strong> in the top-right corner. It will launch full-screen like a native iOS app!</li>
+            </ol>
+          </div>
+
+          <div class="install-platform-card">
+            <div class="platform-header">
+              <span class="platform-icon">💻</span>
+              <strong>Laptop / PC (Chrome, Edge)</strong>
+            </div>
+            <ol class="step-list">
+              <li>Look at the right side of your browser's address bar for the <strong>Install</strong> icon (<code>⊕</code> or computer screen).</li>
+              <li>Click <strong>Install MITS CAMPUS WEB</strong> to run it in its own focused, standalone window.</li>
+            </ol>
+          </div>
+        </div>
+
+        <!-- Missing Three Dots Troubleshooting -->
+        <div class="install-troubleshoot-box">
+          <div class="troubleshoot-title">
+            <span>🔍</span>
+            <strong>Don't see the 3 dots (⋮) in your browser?</strong>
+          </div>
+          <div class="troubleshoot-list">
+            <div class="troubleshoot-item">
+              <span class="tb-badge">📷 Camera Scanner</span>
+              <p>If you scanned the QR code with your camera, you're in a preview window. Tap the <strong>🌐 (Globe)</strong>, <strong>🧭 (Compass)</strong>, or <strong>↗ (Arrow)</strong> icon in the corner to <strong>Open in Chrome / Browser</strong>.</p>
+            </div>
+            <div class="troubleshoot-item">
+              <span class="tb-badge">⬇️ Hidden Bar</span>
+              <p>In Chrome, the address bar hides when scrolling down. <strong>Swipe down / scroll up to the top</strong> of the screen to reveal the 3 dots (⋮).</p>
+            </div>
+            <div class="troubleshoot-item">
+              <span class="tb-badge">📱 Samsung / Galaxy</span>
+              <p>On Samsung Internet, tap the <strong>☰ (Menu)</strong> icon in the <strong>bottom-right corner</strong> &rarr; <em>Add page to</em> &rarr; <em>Home screen</em>.</p>
+            </div>
+            <div class="troubleshoot-item">
+              <span class="tb-badge">🍎 iPhone (Safari)</span>
+              <p>iPhones don't have 3 dots! Tap the <strong>Share button (📤)</strong> at the bottom center of Safari &rarr; <em>Add to Home Screen</em>.</p>
+            </div>
+          </div>
+          <div class="troubleshoot-action">
+            <button type="button" id="btn-copy-install-url" class="btn btn-outline btn-sm btn-block">
+              <span id="copy-install-text">📋 Copy App Link (Paste in Chrome)</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="qrcode.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
