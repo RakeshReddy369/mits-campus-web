@@ -39,15 +39,30 @@ DB_PATH = _get_db_path()
 
 
 def _get_supabase_config():
-    """Returns (url, key) if Supabase cloud credentials are set, else (None, None)."""
-    url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    """Returns normalized (url, key) if Supabase cloud credentials are set, else (None, None)."""
+    url = os.environ.get("SUPABASE_URL", "").strip().strip('"').strip("'").rstrip("/")
     key = (
         os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
         or os.environ.get("SUPABASE_KEY", "").strip()
-    )
-    if url and key:
-        return url, key
-    return None, None
+    ).strip('"').strip("'")
+
+    if not url or not key:
+        return None, None
+
+    # Auto-fix if user pasted Supabase dashboard URL (https://supabase.com/dashboard/project/<ref>/...)
+    if "supabase.com/dashboard/project/" in url:
+        ref = url.split("supabase.com/dashboard/project/")[-1].split("/")[0].split("?")[0]
+        if ref:
+            url = f"https://{ref}.supabase.co"
+
+    if not url.startswith("http://") and not url.startswith("https://"):
+        url = f"https://{url}"
+
+    for suffix in ("/rest/v1", "/rest"):
+        if url.endswith(suffix):
+            url = url[: -len(suffix)]
+
+    return url.rstrip("/"), key
 
 
 def get_admin_user():
@@ -367,6 +382,20 @@ def get_stats(limit=50):
             )
             if isinstance(rows, list):
                 return _summarize_rows(rows, "supabase", limit=limit)
+        except urllib.error.HTTPError as exc:
+            err_body = ""
+            try:
+                err_body = exc.read().decode("utf-8", errors="ignore")
+            except Exception:
+                pass
+            if exc.code == 404 and ("login_logs" in err_body or "schema cache" in err_body):
+                warning = (
+                    "Table 'login_logs' does not exist in Supabase yet. "
+                    "Open Supabase -> SQL Editor -> run the CREATE TABLE login_logs SQL, then refresh."
+                )
+            else:
+                detail = err_body[:160] if err_body else str(exc)
+                warning = f"Supabase HTTP {exc.code} ({supa_url}): {detail}. Showing local SQLite fallback."
         except Exception as exc:
             warning = f"Supabase query failed ({exc}); showing local SQLite fallback."
 
