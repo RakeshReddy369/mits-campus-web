@@ -331,6 +331,10 @@ class WebCampusApp {
     if (input) input.value = fallbackUrl;
     this.renderLocalQRCode(fallbackUrl);
 
+    if (window.location.protocol === 'https:') {
+      return;
+    }
+
     try {
       const res = await fetch('/api/network-info');
       const info = await res.json();

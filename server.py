@@ -87,8 +87,9 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
             self._set_headers(200)
             res = {
                 'status': 'online',
-                'app': 'Web Campus',
+                'app': 'MITS CAMPUS WEB',
                 'description': 'Smart College Attendance & Timetable Intelligence System',
+                'environment': 'Render Cloud' if os.environ.get('RENDER') else 'Local Server',
                 'version': '1.0.0',
                 'timestamp': datetime.now(timezone.utc).isoformat()
             }
@@ -96,6 +97,23 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
             return
 
         elif path == '/api/network-info':
+            render_url = os.environ.get('RENDER_EXTERNAL_URL')
+            forwarded_proto = self.headers.get('X-Forwarded-Proto', '')
+            host_header = self.headers.get('Host', '')
+            is_cloud = bool(os.environ.get('RENDER') or render_url or forwarded_proto == 'https')
+
+            if is_cloud:
+                cloud_url = render_url or (f"https://{host_header}" if host_header else None)
+                self._set_headers(200)
+                res = {
+                    'success': True,
+                    'cloud': True,
+                    'mobileUrl': cloud_url,
+                    'httpsUrl': cloud_url
+                }
+                self.wfile.write(json.dumps(res).encode('utf-8'))
+                return
+
             local_ip = get_local_ip()
             port = self.server.server_address[1]
             tunnel_file = os.path.join(SCRIPT_DIR, "tunnel_url.txt")
@@ -379,15 +397,16 @@ def run_server(preferred_port=8080):
     print(f"\n👉 Access MITS CAMPUS WEB at: {local_url}")
     print("   (Press Ctrl+C in terminal to stop server)\n")
 
-    # Automatically open default browser after brief startup pause
-    def _auto_open():
-        time.sleep(0.8)
-        try:
-            webbrowser.open(local_url)
-        except Exception:
-            pass
+    # Automatically open default browser when running locally (skip in cloud environments)
+    if not os.environ.get('RENDER') and not os.environ.get('PORT'):
+        def _auto_open():
+            time.sleep(0.8)
+            try:
+                webbrowser.open(local_url)
+            except Exception:
+                pass
 
-    threading.Thread(target=_auto_open, daemon=True).start()
+        threading.Thread(target=_auto_open, daemon=True).start()
 
     try:
         httpd.serve_forever()
