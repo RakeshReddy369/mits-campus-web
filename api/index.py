@@ -70,7 +70,7 @@ class handler(BaseHTTPRequestHandler):
                 target_pct = float(target_str)
             except ValueError:
                 target_pct = 75.0
-            data = gems_client.generate_demo_data(target_pct)
+            data = gems_client.get_demo_student_data(target_pct=target_pct)
             self._set_headers(200)
             self.wfile.write(json.dumps(data).encode('utf-8'))
             return
@@ -93,28 +93,42 @@ class handler(BaseHTTPRequestHandler):
         if path.endswith('/api/login') or path == '/api/login':
             username = body.get('username', '').strip()
             password = body.get('password', '').strip()
-            target_pct = float(body.get('targetPercentage', 75))
+            target_pct = float(body.get('target', body.get('targetPercentage', 75)))
 
             if not username or not password:
                 self._set_headers(400)
-                self.wfile.write(json.dumps({'error': 'Username and password required'}).encode('utf-8'))
+                self.wfile.write(json.dumps({
+                    'success': False,
+                    'error': 'Username and password required'
+                }).encode('utf-8'))
                 return
 
             try:
-                res = gems_client.login_and_fetch(username, password, target_pct)
-                if res.get('success'):
+                client = gems_client.WebCampusGemsClient()
+                data = client.scrape_full_data(username, password, target_pct=target_pct)
+                if data and data.get('success'):
                     self._set_headers(200)
-                    self.wfile.write(json.dumps(res).encode('utf-8'))
+                    self.wfile.write(json.dumps({
+                        'success': True,
+                        'sessionId': username.upper(),
+                        'data': data
+                    }).encode('utf-8'))
                 else:
                     self._set_headers(401)
-                    self.wfile.write(json.dumps(res).encode('utf-8'))
+                    self.wfile.write(json.dumps({
+                        'success': False,
+                        'error': 'Invalid credentials or GEMS server unavailable.'
+                    }).encode('utf-8'))
             except Exception as e:
                 self._set_headers(500)
-                self.wfile.write(json.dumps({'error': str(e)}).encode('utf-8'))
+                self.wfile.write(json.dumps({
+                    'success': False,
+                    'error': str(e)
+                }).encode('utf-8'))
             return
 
         elif path.endswith('/api/simulate') or path == '/api/simulate':
-            target_pct = float(body.get('targetPercentage', 75))
+            target_pct = float(body.get('target', body.get('targetPercentage', 75)))
             attendance_list = body.get('attendance', [])
             modifications = body.get('modifications', {})
 
