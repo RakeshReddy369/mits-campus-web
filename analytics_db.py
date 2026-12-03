@@ -489,9 +489,12 @@ def render_admin_login_html(error_msg=""):
     <p class="sub">Sign in to view student logins, unique users, and live activity.</p>
     {err_html}
     <label for="admin-user">Admin Username</label>
-    <input id="admin-user" type="text" name="username" value="admin" placeholder="admin" required autocomplete="username">
+    <input id="admin-user" type="text" name="username" value="admin" placeholder="admin" required autocomplete="off">
     <label for="admin-pass">Admin Password</label>
-    <input id="admin-pass" type="password" name="password" placeholder="Enter admin password" required autofocus autocomplete="current-password">
+    <div style="position:relative;">
+      <input id="admin-pass" type="password" name="password" placeholder="Enter admin password" required autofocus autocomplete="new-password" style="padding-right:2.6rem;">
+      <button type="button" onclick="var p=document.getElementById('admin-pass');p.type=p.type==='password'?'text':'password';this.textContent=p.type==='password'?'👁️':'🙈';" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);width:auto;margin:0;padding:4px 8px;background:transparent;border:none;font-size:1rem;cursor:pointer;" title="Show/Hide Password">👁️</button>
+    </div>
     <button type="submit">Sign In &amp; Check Users</button>
     <a class="back" href="/">← Back to Student Login</a>
   </form>
