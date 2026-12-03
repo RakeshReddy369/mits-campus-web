@@ -22,6 +22,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import gems_client
+import analytics_db
 
 STATIC_DIR = os.path.join(SCRIPT_DIR, "static")
 
@@ -145,9 +146,40 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
             except ValueError:
                 target_pct = 75.0
 
+            analytics_db.log_event('demo', user_agent=self.headers.get('User-Agent', ''))
             data = gems_client.get_demo_student_data(target_pct=target_pct)
             self._set_headers(200)
             self.wfile.write(json.dumps(data).encode('utf-8'))
+            return
+
+        elif path == '/api/stats':
+            provided_key = query.get('key', [''])[0] or self.headers.get('X-Admin-Key', '')
+            if not analytics_db.is_authorized(provided_key):
+                self._set_headers(401)
+                self.wfile.write(json.dumps({'success': False, 'error': 'Invalid or missing admin key'}).encode('utf-8'))
+                return
+            stats = analytics_db.get_stats()
+            self._set_headers(200)
+            self.wfile.write(json.dumps(stats).encode('utf-8'))
+            return
+
+        elif path == '/admin':
+            provided_key = query.get('key', [''])[0]
+            if not analytics_db.is_authorized(provided_key):
+                self._set_headers(401, 'text/html; charset=utf-8')
+                self.wfile.write(b"""<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin Login</title>
+<style>body{font-family:system-ui;background:#0d0f14;color:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
+form{background:#161922;padding:1.5rem;border-radius:12px;border:1px solid #262a36;width:320px}
+input,button{width:100%;padding:.65rem;margin-top:.75rem;border-radius:8px;border:1px solid #323746;background:#0d0f14;color:#fff;box-sizing:border-box}
+button{background:#2563eb;border:none;font-weight:700;cursor:pointer}</style></head>
+<body><form method="GET" action="/admin"><h3 style="margin:0">MITS CAMPUS WEB Admin</h3>
+<input type="password" name="key" placeholder="Enter Admin Key" required autofocus>
+<button type="submit">View Login Database</button></form></body></html>""")
+                return
+            stats = analytics_db.get_stats()
+            page = analytics_db.render_admin_html(stats, provided_key)
+            self._set_headers(200, 'text/html; charset=utf-8')
+            self.wfile.write(page.encode('utf-8'))
             return
 
         elif path.startswith('/api/session/'):
@@ -162,6 +194,9 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
 
         # Fallback to serving static UI files
         if path == '/' or path == '':
+            ua = self.headers.get('User-Agent', '')
+            if ua and 'render' not in ua.lower():
+                analytics_db.log_event('visit', user_agent=ua)
             self.path = '/index.html'
 
         return super().do_GET()
@@ -199,6 +234,14 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
                 session_key = username.upper()
                 SESSION_CACHE[session_key] = data
 
+                analytics_db.log_event(
+                    'login_success',
+                    username=session_key,
+                    student_name=data.get('student', {}).get('name', ''),
+                    overall_pct=data.get('overallAttendance', {}).get('percentage'),
+                    user_agent=self.headers.get('User-Agent', ''),
+                )
+
                 self._set_headers(200)
                 self.wfile.write(json.dumps({
                     'success': True,
@@ -206,6 +249,12 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
                     'data': data
                 }).encode('utf-8'))
             else:
+                analytics_db.log_event(
+                    'login_failed',
+                    username=username,
+                    user_agent=self.headers.get('User-Agent', ''),
+                )
+
                 self._set_headers(401)
                 self.wfile.write(json.dumps({
                     'success': False,
