@@ -13,6 +13,7 @@ import socket
 import threading
 import webbrowser
 import urllib.parse
+from http import cookies
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from datetime import datetime, timezone
 
@@ -73,6 +74,22 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
         self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization')
         self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
         self.end_headers()
+
+    def _is_admin_request(self, query):
+        provided_key = query.get('key', [''])[0] or self.headers.get('X-Admin-Key', '')
+        if analytics_db.is_authorized(provided_key):
+            return True, provided_key
+
+        cookie_header = self.headers.get('Cookie', '')
+        if cookie_header:
+            c = cookies.SimpleCookie()
+            try:
+                c.load(cookie_header)
+                if 'mits_admin_session' in c and analytics_db.verify_session_token(c['mits_admin_session'].value):
+                    return True, ''
+            except Exception:
+                pass
+        return False, ''
 
     def do_OPTIONS(self):
         self._set_headers(200, 'text/plain')
@@ -153,10 +170,10 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
             return
 
         elif path == '/api/stats':
-            provided_key = query.get('key', [''])[0] or self.headers.get('X-Admin-Key', '')
-            if not analytics_db.is_authorized(provided_key):
+            ok, _ = self._is_admin_request(query)
+            if not ok:
                 self._set_headers(401)
-                self.wfile.write(json.dumps({'success': False, 'error': 'Invalid or missing admin key'}).encode('utf-8'))
+                self.wfile.write(json.dumps({'success': False, 'error': 'Invalid or missing admin credentials'}).encode('utf-8'))
                 return
             stats = analytics_db.get_stats()
             self._set_headers(200)
@@ -164,20 +181,21 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
             return
 
         elif path == '/admin':
-            provided_key = query.get('key', [''])[0]
-            if not analytics_db.is_authorized(provided_key):
-                self._set_headers(401, 'text/html; charset=utf-8')
-                self.wfile.write(b"""<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin Login</title>
-<style>body{font-family:system-ui;background:#0d0f14;color:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
-form{background:#161922;padding:1.5rem;border-radius:12px;border:1px solid #262a36;width:320px}
-input,button{width:100%;padding:.65rem;margin-top:.75rem;border-radius:8px;border:1px solid #323746;background:#0d0f14;color:#fff;box-sizing:border-box}
-button{background:#2563eb;border:none;font-weight:700;cursor:pointer}</style></head>
-<body><form method="GET" action="/admin"><h3 style="margin:0">MITS CAMPUS WEB Admin</h3>
-<input type="password" name="key" placeholder="Enter Admin Key" required autofocus>
-<button type="submit">View Login Database</button></form></body></html>""")
+            if query.get('logout', [''])[0] == '1':
+                self.send_response(303)
+                self.send_header('Location', '/admin')
+                self.send_header('Set-Cookie', 'mits_admin_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0')
+                self.end_headers()
+                return
+
+            ok, key_used = self._is_admin_request(query)
+            if not ok:
+                page = analytics_db.render_admin_login_html()
+                self._set_headers(200, 'text/html; charset=utf-8')
+                self.wfile.write(page.encode('utf-8'))
                 return
             stats = analytics_db.get_stats()
-            page = analytics_db.render_admin_html(stats, provided_key)
+            page = analytics_db.render_admin_html(stats, key_used)
             self._set_headers(200, 'text/html; charset=utf-8')
             self.wfile.write(page.encode('utf-8'))
             return
@@ -205,9 +223,26 @@ button{background:#2563eb;border:none;font-weight:700;cursor:pointer}</style></h
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
-        # Read JSON body
+        # Read body
         content_len = int(self.headers.get('Content-Length', 0))
         body_bytes = self.rfile.read(content_len) if content_len > 0 else b'{}'
+
+        if path == '/admin':
+            form = urllib.parse.parse_qs(body_bytes.decode('utf-8', errors='ignore'))
+            admin_user = form.get('username', [''])[0]
+            admin_pass = form.get('password', [''])[0]
+            if analytics_db.verify_admin_credentials(admin_user, admin_pass):
+                token = analytics_db.create_session_token()
+                self.send_response(303)
+                self.send_header('Location', '/admin')
+                self.send_header('Set-Cookie', f'mits_admin_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400')
+                self.end_headers()
+            else:
+                page = analytics_db.render_admin_login_html("Invalid admin username or password.")
+                self._set_headers(401, 'text/html; charset=utf-8')
+                self.wfile.write(page.encode('utf-8'))
+            return
+
         try:
             body = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
         except Exception:

@@ -10,6 +10,8 @@ import os
 import json
 import hmac
 import html
+import time
+import hashlib
 import sqlite3
 import threading
 import urllib.request
@@ -48,8 +50,13 @@ def _get_supabase_config():
     return None, None
 
 
+def get_admin_user():
+    """Returns configured admin username for /admin login."""
+    return os.environ.get("ADMIN_USER", "admin").strip()
+
+
 def get_admin_key():
-    """Returns configured admin access key for /admin and /api/stats."""
+    """Returns configured admin access key / password for /admin and /api/stats."""
     return os.environ.get("ADMIN_KEY", "mits-admin-2026").strip()
 
 
@@ -59,6 +66,45 @@ def is_authorized(provided_key):
     if not provided_key or not expected:
         return False
     return hmac.compare_digest(str(provided_key), str(expected))
+
+
+def verify_admin_credentials(username, password):
+    """Validates admin username and password/key in constant time."""
+    expected_user = get_admin_user()
+    expected_key = get_admin_key()
+    if not username or not password or not expected_user or not expected_key:
+        return False
+    user_ok = hmac.compare_digest(str(username).strip(), expected_user)
+    pass_ok = hmac.compare_digest(str(password), expected_key)
+    return user_ok and pass_ok
+
+
+def _sign_payload(expires_ts):
+    secret = f"mits_admin_session_v1:{get_admin_key()}".encode("utf-8")
+    msg = str(expires_ts).encode("utf-8")
+    return hmac.new(secret, msg, hashlib.sha256).hexdigest()
+
+
+def create_session_token(ttl_seconds=86400):
+    """Creates a signed expiring session token for the admin cookie."""
+    expires = int(time.time()) + ttl_seconds
+    sig = _sign_payload(expires)
+    return f"{expires}.{sig}"
+
+
+def verify_session_token(token):
+    """Verifies the signed admin session cookie token."""
+    if not token or "." not in str(token):
+        return False
+    try:
+        exp_str, sig = str(token).split(".", 1)
+        expires = int(exp_str)
+        if expires < int(time.time()):
+            return False
+        expected_sig = _sign_payload(expires)
+        return hmac.compare_digest(sig, expected_sig)
+    except Exception:
+        return False
 
 
 def _ensure_sqlite_schema(conn):
@@ -341,7 +387,119 @@ def get_stats(limit=50):
     return _summarize_rows(rows, "sqlite", limit=limit, warning=warning)
 
 
-def render_admin_html(stats, admin_key):
+def render_admin_login_html(error_msg=""):
+    """Renders a sleek admin login page for /admin."""
+    err_html = (
+        f'<div class="err-box">❌ {html.escape(error_msg)}</div>'
+        if error_msg
+        else ""
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MITS CAMPUS WEB — Admin Login</title>
+  <style>
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      background: #0d0f14;
+      color: #f3f4f6;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 1rem;
+    }}
+    .card {{
+      width: 100%;
+      max-width: 390px;
+      background: #161922;
+      border: 1px solid #262a36;
+      border-radius: 16px;
+      padding: 1.75rem;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.55);
+    }}
+    .badge {{
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #93c5fd;
+      background: rgba(37, 99, 235, 0.14);
+      border: 1px solid rgba(37, 99, 235, 0.35);
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      margin-bottom: 0.75rem;
+    }}
+    h2 {{ font-size: 1.3rem; margin-bottom: 0.35rem; }}
+    p.sub {{ color: #9ca3af; font-size: 0.85rem; margin-bottom: 1.25rem; }}
+    label {{ display: block; font-size: 0.8rem; color: #d1d5db; font-weight: 600; margin-top: 0.85rem; }}
+    input {{
+      width: 100%;
+      padding: 0.68rem 0.85rem;
+      margin-top: 0.35rem;
+      border-radius: 9px;
+      border: 1px solid #323746;
+      background: #0d0f14;
+      color: #fff;
+      font-size: 0.92rem;
+      outline: none;
+    }}
+    input:focus {{ border-color: #3b82f6; }}
+    button {{
+      width: 100%;
+      margin-top: 1.25rem;
+      padding: 0.75rem;
+      border-radius: 9px;
+      border: none;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #fff;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+    }}
+    button:hover {{ filter: brightness(1.08); }}
+    .err-box {{
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+      padding: 0.65rem 0.8rem;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      margin-bottom: 0.75rem;
+    }}
+    .back {{
+      display: block;
+      text-align: center;
+      margin-top: 1rem;
+      color: #9ca3af;
+      font-size: 0.82rem;
+      text-decoration: none;
+    }}
+    .back:hover {{ color: #fff; }}
+  </style>
+</head>
+<body>
+  <form class="card" method="POST" action="/admin">
+    <span class="badge">🔐 Admin Portal</span>
+    <h2>MITS CAMPUS WEB</h2>
+    <p class="sub">Sign in to view student logins, unique users, and live activity.</p>
+    {err_html}
+    <label for="admin-user">Admin Username</label>
+    <input id="admin-user" type="text" name="username" value="admin" placeholder="admin" required autocomplete="username">
+    <label for="admin-pass">Admin Password</label>
+    <input id="admin-pass" type="password" name="password" placeholder="Enter admin password" required autofocus autocomplete="current-password">
+    <button type="submit">Sign In &amp; Check Users</button>
+    <a class="back" href="/">← Back to Student Login</a>
+  </form>
+</body>
+</html>"""
+
+
+def render_admin_html(stats, admin_key=""):
     """Renders a self-contained dark HTML dashboard for /admin."""
     s = stats.get("summary", {})
     storage = stats.get("storage", "sqlite")
@@ -387,7 +545,8 @@ def render_admin_html(stats, admin_key):
         for st in stats.get("students", [])
     ) or '<tr><td colspan="5" class="empty">No verified student logins yet.</td></tr>'
 
-    escaped_key = html.escape(str(admin_key), quote=True)
+    key_qs = f"?key={html.escape(str(admin_key), quote=True)}" if admin_key else ""
+    stats_qs = f"?key={html.escape(str(admin_key), quote=True)}" if admin_key else ""
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -460,9 +619,10 @@ def render_admin_html(stats, admin_key):
         <div class="meta">Updated: {html.escape(stats.get('generatedAtIST', ''))} IST</div>
       </div>
       <div class="actions">
-        <a class="btn" href="/admin?key={escaped_key}">🔄 Refresh</a>
-        <a class="btn sec" href="/api/stats?key={escaped_key}" target="_blank">📄 JSON API</a>
-        <a class="btn sec" href="/">🏠 Open App</a>
+        <a class="btn" href="/admin{key_qs}">🔄 Refresh</a>
+        <a class="btn sec" href="/api/stats{stats_qs}" target="_blank">📄 JSON API</a>
+        <a class="btn sec" href="/">🏠 Student App</a>
+        <a class="btn sec" href="/admin?logout=1">🚪 Logout</a>
       </div>
     </div>
 

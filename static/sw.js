@@ -3,7 +3,7 @@
  * Provides offline caching, lightning-fast load times, and installable app lifecycle.
  */
 
-const CACHE_NAME = 'mitscampusweb-cache-v1';
+const CACHE_NAME = 'mitscampusweb-cache-v2';
 
 const STATIC_ASSETS = [
   '/',
@@ -43,6 +43,11 @@ self.addEventListener('activate', (event) => {
 // Fetch: Stale-While-Revalidate for app assets, Network-First for APIs
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
+
+  // Never intercept or cache /admin or /api/stats (preserve cookies, redirects & live stats)
+  if (url.pathname.startsWith('/admin') || url.pathname === '/api/stats') {
+    return;
+  }
 
   // Dynamic API calls: Try Network first, fallback to cached data if offline
   if (url.pathname.startsWith('/api/')) {
