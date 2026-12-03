@@ -57,7 +57,13 @@ def get_admin_user():
 
 def get_admin_key():
     """Returns configured admin access key / password for /admin and /api/stats."""
-    return (os.environ.get("ADMIN_KEY") or "mits-admin-2026").strip() or "mits-admin-2026"
+    val = (
+        os.environ.get("ADMIN_KEY")
+        or os.environ.get("ADMIN_PASS")
+        or os.environ.get("admin")
+        or "mits-admin-2026"
+    )
+    return val.strip() or "mits-admin-2026"
 
 
 def is_authorized(provided_key):
