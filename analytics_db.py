@@ -52,12 +52,12 @@ def _get_supabase_config():
 
 def get_admin_user():
     """Returns configured admin username for /admin login."""
-    return os.environ.get("ADMIN_USER", "admin").strip()
+    return (os.environ.get("ADMIN_USER") or "admin").strip() or "admin"
 
 
 def get_admin_key():
     """Returns configured admin access key / password for /admin and /api/stats."""
-    return os.environ.get("ADMIN_KEY", "mits-admin-2026").strip()
+    return (os.environ.get("ADMIN_KEY") or "mits-admin-2026").strip() or "mits-admin-2026"
 
 
 def is_authorized(provided_key):
@@ -65,7 +65,7 @@ def is_authorized(provided_key):
     expected = get_admin_key()
     if not provided_key or not expected:
         return False
-    return hmac.compare_digest(str(provided_key), str(expected))
+    return hmac.compare_digest(str(provided_key).strip(), str(expected))
 
 
 def verify_admin_credentials(username, password):
@@ -74,8 +74,8 @@ def verify_admin_credentials(username, password):
     expected_key = get_admin_key()
     if not username or not password or not expected_user or not expected_key:
         return False
-    user_ok = hmac.compare_digest(str(username).strip(), expected_user)
-    pass_ok = hmac.compare_digest(str(password), expected_key)
+    user_ok = hmac.compare_digest(str(username).strip().lower(), expected_user.lower())
+    pass_ok = hmac.compare_digest(str(password).strip(), expected_key)
     return user_ok and pass_ok
 
 
