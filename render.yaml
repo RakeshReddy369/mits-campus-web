@@ -5,3 +5,8 @@ services:
     plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: python server.py
+    envVars:
+      - key: ADMIN_USER
+        sync: false
+      - key: ADMIN_KEY
+        sync: false

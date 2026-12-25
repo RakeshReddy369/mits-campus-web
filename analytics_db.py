@@ -1,26 +1,45 @@
 #!/usr/bin/env python3
 """
 MITS CAMPUS WEB - Login & Usage Analytics Database
-Supports local SQLite out-of-the-box and persistent Supabase Cloud DB
-when SUPABASE_URL + SUPABASE_KEY environment variables are configured.
+Stores login and usage analytics in local SQLite (usage_stats.db).
 Never stores passwords.
 """
 
 import os
-import json
 import hmac
 import html
 import time
 import hashlib
 import sqlite3
 import threading
-import urllib.request
-import urllib.error
 from datetime import datetime, timezone, timedelta
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 IST_OFFSET = timezone(timedelta(hours=5, minutes=30))
 _DB_LOCK = threading.Lock()
+
+
+def _load_dotenv():
+    """Loads key=value pairs from local .env file if present without overriding env."""
+    env_path = os.path.join(SCRIPT_DIR, ".env")
+    if not os.path.exists(env_path):
+        return
+    try:
+        with open(env_path, "r", encoding="utf-8") as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').strip("'")
+                if k:
+                    os.environ.setdefault(k, v)
+    except OSError:
+        pass
+
+
+_load_dotenv()
 
 
 def _get_db_path():
@@ -36,33 +55,6 @@ def _get_db_path():
 
 
 DB_PATH = _get_db_path()
-
-
-def _get_supabase_config():
-    """Returns normalized (url, key) if Supabase cloud credentials are set, else (None, None)."""
-    url = os.environ.get("SUPABASE_URL", "").strip().strip('"').strip("'").rstrip("/")
-    key = (
-        os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
-        or os.environ.get("SUPABASE_KEY", "").strip()
-    ).strip('"').strip("'")
-
-    if not url or not key:
-        return None, None
-
-    # Auto-fix if user pasted Supabase dashboard URL (https://supabase.com/dashboard/project/<ref>/...)
-    if "supabase.com/dashboard/project/" in url:
-        ref = url.split("supabase.com/dashboard/project/")[-1].split("/")[0].split("?")[0]
-        if ref:
-            url = f"https://{ref}.supabase.co"
-
-    if not url.startswith("http://") and not url.startswith("https://"):
-        url = f"https://{url}"
-
-    for suffix in ("/rest/v1", "/rest"):
-        if url.endswith(suffix):
-            url = url[: -len(suffix)]
-
-    return url.rstrip("/"), key
 
 
 def get_admin_user():
@@ -177,50 +169,14 @@ def _insert_sqlite(payload):
             pass
 
 
-def _supabase_request(method, endpoint, body=None, extra_headers=None):
-    url, key = _get_supabase_config()
-    if not url:
-        return None, None
-
-    full_url = f"{url}/rest/v1/{endpoint}"
-    headers = {
-        "apikey": key,
-        "Authorization": f"Bearer {key}",
-        "Content-Type": "application/json",
-    }
-    if extra_headers:
-        headers.update(extra_headers)
-
-    data = json.dumps(body).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(full_url, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=3.0) as resp:
-        raw = resp.read().decode("utf-8")
-        content_range = resp.headers.get("Content-Range", "")
-        parsed = json.loads(raw) if raw else None
-        return parsed, content_range
-
-
-def _insert_supabase(payload):
-    try:
-        _supabase_request(
-            "POST",
-            "login_logs",
-            body=payload,
-            extra_headers={"Prefer": "return=minimal"},
-        )
-    except Exception:
-        pass
-
-
 def log_event(
     event_type,
     username="",
     student_name="",
     overall_pct=None,
     user_agent="",
-    async_cloud=True,
 ):
-    """Records a usage/login event to SQLite and (if configured) Supabase."""
+    """Records a usage/login event to SQLite."""
     payload = {
         "event_type": str(event_type)[:32],
         "username": str(username or "").strip().upper()[:32],
@@ -233,15 +189,6 @@ def log_event(
     }
 
     _insert_sqlite(payload)
-
-    supa_url, _ = _get_supabase_config()
-    if supa_url:
-        if async_cloud:
-            threading.Thread(
-                target=_insert_supabase, args=(payload,), daemon=True
-            ).start()
-        else:
-            _insert_supabase(payload)
 
 
 def _format_ist(iso_str):
@@ -320,6 +267,8 @@ def _summarize_rows(rows, storage_name, limit=50, warning=None):
                     students_map[uname]["loginCount"] += 1
                     if sname and students_map[uname]["name"] == "-":
                         students_map[uname]["name"] = sname
+                    if students_map[uname]["lastPct"] is None and pct is not None:
+                        students_map[uname]["lastPct"] = pct
 
             if len(recent_logins) < limit:
                 recent_logins.append(
@@ -370,36 +319,9 @@ def _short_device(ua):
 
 
 def get_stats(limit=50):
-    """Fetches aggregated login and usage metrics from Supabase or SQLite."""
-    supa_url, _ = _get_supabase_config()
+    """Fetches aggregated login and usage metrics from local SQLite."""
     warning = None
 
-    if supa_url:
-        try:
-            rows, _ = _supabase_request(
-                "GET",
-                "login_logs?select=event_type,username,student_name,overall_pct,user_agent,created_at&order=created_at.desc&limit=2000",
-            )
-            if isinstance(rows, list):
-                return _summarize_rows(rows, "supabase", limit=limit)
-        except urllib.error.HTTPError as exc:
-            err_body = ""
-            try:
-                err_body = exc.read().decode("utf-8", errors="ignore")
-            except Exception:
-                pass
-            if exc.code == 404 and ("login_logs" in err_body or "schema cache" in err_body):
-                warning = (
-                    "Table 'login_logs' does not exist in Supabase yet. "
-                    "Open Supabase -> SQL Editor -> run the CREATE TABLE login_logs SQL, then refresh."
-                )
-            else:
-                detail = err_body[:160] if err_body else str(exc)
-                warning = f"Supabase HTTP {exc.code} ({supa_url}): {detail}. Showing local SQLite fallback."
-        except Exception as exc:
-            warning = f"Supabase query failed ({exc}); showing local SQLite fallback."
-
-    # SQLite fallback
     with _DB_LOCK:
         rows = []
         try:
@@ -540,15 +462,9 @@ def render_admin_login_html(error_msg=""):
 def render_admin_html(stats, admin_key=""):
     """Renders a self-contained dark HTML dashboard for /admin."""
     s = stats.get("summary", {})
-    storage = stats.get("storage", "sqlite")
     warning = stats.get("warning")
 
-    if storage == "supabase":
-        badge = '<span class="badge cloud">🟢 Supabase Cloud DB (Persistent)</span>'
-    else:
-        badge = (
-            '<span class="badge local">🟡 Local SQLite DB (Resets on Render Sleep/Redeploy — Set SUPABASE_URL &amp; SUPABASE_KEY for permanent storage)</span>'
-        )
+    badge = '<span class="badge local">🟡 Local SQLite DB (usage_stats.db)</span>'
 
     warning_html = (
         f'<div class="warn-box">⚠️ {html.escape(str(warning))}</div>'
@@ -619,7 +535,6 @@ def render_admin_html(stats, admin_key=""):
       display: inline-block; padding: 0.35rem 0.7rem; border-radius: 999px;
       font-size: 0.78rem; font-weight: 600; margin-bottom: 1rem;
     }}
-    .badge.cloud {{ background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35); }}
     .badge.local {{ background: rgba(245, 158, 11, 0.14); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.35); }}
     .warn-box {{
       background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35);
