@@ -250,7 +250,7 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
 
         if path == '/api/login':
             username = body.get('username', '').strip()
-            password = body.get('password', '').strip()
+            password = str(body.get('password', ''))
             target_pct = float(body.get('target', 75.0))
 
             if not username or not password:
@@ -293,7 +293,7 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
                 self._set_headers(401)
                 self.wfile.write(json.dumps({
                     'success': False,
-                    'error': 'Invalid credentials or GEMS server unavailable. Please check your login details.'
+                    'error': client.last_error or 'Invalid credentials or GEMS server unavailable. Please check your login details.'
                 }).encode('utf-8'))
             return
 

@@ -92,7 +92,7 @@ class handler(BaseHTTPRequestHandler):
 
         if path.endswith('/api/login') or path == '/api/login':
             username = body.get('username', '').strip()
-            password = body.get('password', '').strip()
+            password = str(body.get('password', ''))
             target_pct = float(body.get('target', body.get('targetPercentage', 75)))
 
             if not username or not password:
@@ -117,7 +117,7 @@ class handler(BaseHTTPRequestHandler):
                     self._set_headers(401)
                     self.wfile.write(json.dumps({
                         'success': False,
-                        'error': 'Invalid credentials or GEMS server unavailable.'
+                        'error': client.last_error or 'Invalid credentials or GEMS server unavailable.'
                     }).encode('utf-8'))
             except Exception as e:
                 self._set_headers(500)

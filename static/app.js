@@ -402,7 +402,7 @@ class WebCampusApp {
     btnText.textContent = 'Connecting to GEMS...';
 
     const username = usernameInput.value.trim();
-    const password = passwordInput.value.trim();
+    const password = passwordInput.value;
     const target = parseFloat(targetInput.value) || 75;
 
     try {

@@ -49,6 +49,85 @@ def sanitize_json_text(text):
     return ''.join(cleaned)
 
 
+def parse_gems_json(raw_text):
+    """
+    Parse GEMS JS-object-literal or JSON responses safely without corrupting
+    colons, URLs, timestamps, or quotes inside string values.
+    """
+    text = sanitize_json_text(str(raw_text or "")).strip()
+    if not text:
+        raise ValueError("Empty response from GEMS")
+
+    try:
+        return json.loads(text, strict=False)
+    except json.JSONDecodeError:
+        pass
+
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch in ('"', "'"):
+            quote = ch
+            i += 1
+            buf = ['"']
+            while i < n:
+                c = text[i]
+                if c == '\\' and i + 1 < n:
+                    nxt = text[i + 1]
+                    if nxt == "'" and quote == "'":
+                        buf.append("'")
+                    elif nxt == '"' and quote == '"':
+                        buf.append('\\"')
+                    elif nxt in ('\\', '/', 'b', 'f', 'n', 'r', 't', 'u'):
+                        buf.append('\\' + nxt)
+                    else:
+                        buf.append(nxt)
+                    i += 2
+                    continue
+                if c == quote:
+                    i += 1
+                    break
+                if c == '"' and quote == "'":
+                    buf.append('\\"')
+                elif c == '\n':
+                    buf.append('\\n')
+                elif c == '\r':
+                    buf.append('\\r')
+                elif c == '\t':
+                    buf.append('\\t')
+                else:
+                    buf.append(c)
+                i += 1
+            buf.append('"')
+            out.append(''.join(buf))
+            continue
+
+        if ch.isalpha() or ch in ('_', '$'):
+            start = i
+            while i < n and (text[i].isalnum() or text[i] in ('_', '$')):
+                i += 1
+            ident = text[start:i]
+            j = i
+            while j < n and text[j].isspace():
+                j += 1
+            if j < n and text[j] == ':':
+                out.append(json.dumps(ident))
+            elif ident == 'undefined':
+                out.append('null')
+            else:
+                out.append(ident)
+            continue
+
+        out.append(ch)
+        i += 1
+
+    normalized = ''.join(out)
+    normalized = re.sub(r',\s*([}\]])', r'\1', normalized)
+    return json.loads(normalized, strict=False)
+
+
 def time_to_24h(t):
     """
     Convert GEMS '9:00 AM' style times to 'HH:MM:SS'.
@@ -192,12 +271,14 @@ class WebCampusGemsClient:
     def __init__(self):
         self.base_url = "http://mitsims.in"
         self.session = GemsSession()
+        self.last_error = None
 
     def login(self, username, password):
         """Login using GEMS API endpoint."""
+        self.last_error = None
         url = f"{self.base_url.rstrip('/')}/studentAppLogin/studentLogin.action"
         username = str(username).strip()
-        password = str(password).strip()
+        password = str(password)
 
         params = {
             'actionType': 'studentAppLogin',
@@ -208,27 +289,24 @@ class WebCampusGemsClient:
 
         try:
             res = self.session.get(url, params=params, timeout=15)
-            if res.status_code == 200:
-                text = res.text
-                text = re.sub(r'(\w+)\s*:', r'"\1":', text)
-                text = text.replace("'", '"')
+            if res.status_code != 200:
+                self.last_error = f"GEMS returned HTTP {res.status_code}."
+                return None
 
-                try:
-                    data = json.loads(text)
-                except json.JSONDecodeError as e:
-                    if 'control character' in str(e).lower():
-                        text = sanitize_json_text(text)
-                        data = json.loads(text)
-                    else:
-                        raise
+            data = parse_gems_json(res.text)
+            if isinstance(data, dict) and data.get('status') == 'success':
+                details = data.get('studentLoginDetails') or []
+                if details:
+                    return details[0]
+                self.last_error = "GEMS login succeeded but returned empty student profile."
+                return None
 
-                if data.get('status') == 'success':
-                    return data['studentLoginDetails'][0]
-                else:
-                    return None
+            msg = data.get('message') if isinstance(data, dict) else None
+            self.last_error = str(msg).strip() if msg else "Invalid credentials rejected by GEMS."
             return None
         except Exception as e:
             print(f"[WebCampus Client] Login error: {e}")
+            self.last_error = f"Unable to connect to GEMS ({e})."
             return None
 
     def get_attendance(self, student_details):
@@ -247,25 +325,20 @@ class WebCampusGemsClient:
 
         try:
             res = self.session.get(url, params=params, timeout=15)
-            if res.status_code == 200:
-                text = res.text
-                text = re.sub(r'(\w+):', r'"\1":', text)
-                text = text.replace("'", '"')
+            if res.status_code != 200:
+                self.last_error = f"GEMS attendance endpoint returned HTTP {res.status_code}."
+                return None
 
-                try:
-                    data = json.loads(text, strict=False)
-                except json.JSONDecodeError as e:
-                    if 'control character' in str(e).lower():
-                        text = sanitize_json_text(text)
-                        data = json.loads(text, strict=False)
-                    else:
-                        raise
+            data = parse_gems_json(res.text)
+            if isinstance(data, dict) and data.get('status') == 'success':
+                return data.get('attendanceDetails', [])
 
-                if data.get('status') == 'success':
-                    return data.get('attendanceDetails', [])
+            msg = data.get('message') if isinstance(data, dict) else None
+            self.last_error = str(msg).strip() if msg else "GEMS attendance fetch failed."
             return None
         except Exception as e:
             print(f"[WebCampus Client] Attendance error: {e}")
+            self.last_error = f"GEMS attendance parse/network error ({e})."
             return None
 
     def get_todays_classes(self, student_details):
@@ -287,21 +360,10 @@ class WebCampusGemsClient:
             try:
                 res = self.session.get(url, params=params, timeout=15)
                 if res.status_code == 200:
-                    text = res.text
-                    text = re.sub(r'\s+', ' ', text)
-                    text = text.replace("'", '"')
-                    text = re.sub(r'"(\d{2}):(\d{2}):(\d{2})"', r'"\1|\2|\3"', text)
-                    text = re.sub(r'(\w+)\s*:', r'"\1":', text)
-                    text = text.replace('|', ':')
-
                     try:
-                        data = json.loads(text)
+                        data = parse_gems_json(res.text)
                     except Exception:
-                        text = sanitize_json_text(text)
-                        try:
-                            data = json.loads(text)
-                        except Exception:
-                            continue
+                        continue
 
                     classes_raw = []
                     if isinstance(data, dict):
@@ -458,7 +520,7 @@ class WebCampusGemsClient:
             return None
 
         attendance = self.get_attendance(student_details)
-        if not attendance:
+        if attendance is None:
             return None
 
         todays_classes = self.get_todays_classes(student_details)
