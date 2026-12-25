@@ -1,22 +1,31 @@
 #!/usr/bin/env python3
 """
 MITS CAMPUS WEB - Login & Usage Analytics Database
-Stores login and usage analytics in local SQLite (usage_stats.db).
+Stores login and usage analytics permanently in PostgreSQL (via DATABASE_URL)
+when configured, with automatic local SQLite (usage_stats.db) fallback.
 Never stores passwords.
 """
 
 import os
+import ssl
 import hmac
 import html
 import time
 import hashlib
 import sqlite3
 import threading
+import urllib.parse
 from datetime import datetime, timezone, timedelta
+
+try:
+    import pg8000.dbapi as pg8000_dbapi
+except ImportError:
+    pg8000_dbapi = None
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 IST_OFFSET = timezone(timedelta(hours=5, minutes=30))
 _DB_LOCK = threading.Lock()
+_LAST_CLOUD_ERROR = None
 
 
 def _load_dotenv():
@@ -55,6 +64,43 @@ def _get_db_path():
 
 
 DB_PATH = _get_db_path()
+
+
+def _get_database_url():
+    """Returns configured PostgreSQL connection URL if set, else None."""
+    for env_name in ("DATABASE_URL", "POSTGRES_URL"):
+        val = (os.environ.get(env_name) or "").strip().strip('"').strip("'")
+        if val:
+            return val
+    return None
+
+
+def _connect_postgres(db_url):
+    """Connects to PostgreSQL using pure-Python pg8000 driver."""
+    if pg8000_dbapi is None:
+        raise RuntimeError("pg8000 package is not installed")
+
+    parsed = urllib.parse.urlparse(db_url)
+    query = urllib.parse.parse_qs(parsed.query)
+    sslmode = (query.get("sslmode", [""])[0] or "").lower()
+    host = parsed.hostname or "localhost"
+    port = parsed.port or 5432
+    database = (parsed.path or "").lstrip("/") or "postgres"
+    user = urllib.parse.unquote(parsed.username or "")
+    password = urllib.parse.unquote(parsed.password or "")
+
+    use_ssl = sslmode != "disable" and host not in ("localhost", "127.0.0.1")
+    ssl_ctx = ssl.create_default_context() if use_ssl else None
+
+    return pg8000_dbapi.connect(
+        user=user,
+        password=password,
+        host=host,
+        port=port,
+        database=database,
+        ssl_context=ssl_ctx,
+        timeout=8,
+    )
 
 
 def get_admin_user():
@@ -120,53 +166,144 @@ def verify_session_token(token):
         return False
 
 
-def _ensure_sqlite_schema(conn):
-    conn.execute(
-        """
+def _exec_sql(conn, sql, params=(), is_pg=False):
+    """Executes SQL across SQLite (?) and pg8000 (%s) uniformly."""
+    if is_pg:
+        sql = sql.replace("?", "%s")
+    cur = conn.cursor()
+    cur.execute(sql, tuple(params))
+    return cur
+
+
+def _ensure_schema(conn, is_pg=False):
+    id_col = "BIGSERIAL PRIMARY KEY" if is_pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    _exec_sql(
+        conn,
+        f"""
         CREATE TABLE IF NOT EXISTS login_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_col},
             event_type TEXT NOT NULL,
             username TEXT DEFAULT '',
             student_name TEXT DEFAULT '',
-            overall_pct REAL,
+            overall_pct DOUBLE PRECISION,
             user_agent TEXT DEFAULT '',
             created_at TEXT NOT NULL
         )
+        """,
+        is_pg=is_pg,
+    )
+    _exec_sql(
+        conn,
         """
+        CREATE TABLE IF NOT EXISTS students (
+            username TEXT PRIMARY KEY,
+            student_name TEXT DEFAULT '',
+            login_count INTEGER NOT NULL DEFAULT 1,
+            last_pct DOUBLE PRECISION,
+            last_device TEXT DEFAULT '',
+            first_seen_at TEXT NOT NULL,
+            last_seen_at TEXT NOT NULL
+        )
+        """,
+        is_pg=is_pg,
     )
-    conn.execute(
-        "CREATE INDEX IF NOT EXISTS idx_login_logs_event ON login_logs(event_type)"
+    _exec_sql(
+        conn,
+        "CREATE INDEX IF NOT EXISTS idx_login_logs_event ON login_logs(event_type)",
+        is_pg=is_pg,
     )
-    conn.execute(
-        "CREATE INDEX IF NOT EXISTS idx_login_logs_created ON login_logs(created_at)"
+    _exec_sql(
+        conn,
+        "CREATE INDEX IF NOT EXISTS idx_login_logs_created ON login_logs(created_at)",
+        is_pg=is_pg,
     )
+    _exec_sql(
+        conn,
+        "CREATE INDEX IF NOT EXISTS idx_students_last_seen ON students(last_seen_at)",
+        is_pg=is_pg,
+    )
+
+    # Backfill permanent students table once from existing login_logs if empty
+    count_cur = _exec_sql(conn, "SELECT COUNT(*) FROM students", is_pg=is_pg)
+    if (count_cur.fetchone() or [0])[0] == 0:
+        rows_cur = _exec_sql(
+            conn,
+            """
+            SELECT username, student_name, overall_pct, user_agent, created_at
+            FROM login_logs
+            WHERE event_type = 'login_success' AND username != ''
+            ORDER BY id ASC
+            """,
+            is_pg=is_pg,
+        )
+        for uname, sname, pct, ua, created_at in rows_cur.fetchall():
+            _upsert_student(
+                conn,
+                {
+                    "username": str(uname).strip().upper(),
+                    "student_name": str(sname or "").strip(),
+                    "overall_pct": pct,
+                    "user_agent": str(ua or ""),
+                    "created_at": str(created_at or ""),
+                },
+                is_pg=is_pg,
+            )
+
     conn.commit()
 
 
-def _insert_sqlite(payload):
-    with _DB_LOCK:
-        try:
-            conn = sqlite3.connect(DB_PATH, timeout=5.0)
-            _ensure_sqlite_schema(conn)
-            conn.execute(
-                """
-                INSERT INTO login_logs
-                    (event_type, username, student_name, overall_pct, user_agent, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    payload["event_type"],
-                    payload["username"],
-                    payload["student_name"],
-                    payload["overall_pct"],
-                    payload["user_agent"],
-                    payload["created_at"],
-                ),
-            )
-            conn.commit()
-            conn.close()
-        except Exception:
-            pass
+def _upsert_student(conn, payload, is_pg=False):
+    uname = payload.get("username") or ""
+    if not uname:
+        return
+    sname = payload.get("student_name") or ""
+    pct = payload.get("overall_pct")
+    device = _short_device(payload.get("user_agent") or "")
+    ts = payload.get("created_at") or datetime.now(timezone.utc).isoformat()
+
+    _exec_sql(
+        conn,
+        """
+        INSERT INTO students
+            (username, student_name, login_count, last_pct, last_device, first_seen_at, last_seen_at)
+        VALUES (?, ?, 1, ?, ?, ?, ?)
+        ON CONFLICT (username) DO UPDATE SET
+            student_name = CASE
+                WHEN excluded.student_name != '' THEN excluded.student_name
+                ELSE students.student_name
+            END,
+            login_count = students.login_count + 1,
+            last_pct = COALESCE(excluded.last_pct, students.last_pct),
+            last_device = excluded.last_device,
+            last_seen_at = excluded.last_seen_at
+        """,
+        (uname, sname, pct, device, ts, ts),
+        is_pg=is_pg,
+    )
+
+
+def _record_event_conn(conn, payload, is_pg=False):
+    _ensure_schema(conn, is_pg=is_pg)
+    _exec_sql(
+        conn,
+        """
+        INSERT INTO login_logs
+            (event_type, username, student_name, overall_pct, user_agent, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            payload["event_type"],
+            payload["username"],
+            payload["student_name"],
+            payload["overall_pct"],
+            payload["user_agent"],
+            payload["created_at"],
+        ),
+        is_pg=is_pg,
+    )
+    if payload["event_type"] == "login_success" and payload["username"]:
+        _upsert_student(conn, payload, is_pg=is_pg)
+    conn.commit()
 
 
 def log_event(
@@ -176,7 +313,8 @@ def log_event(
     overall_pct=None,
     user_agent="",
 ):
-    """Records a usage/login event to SQLite."""
+    """Records a usage/login event permanently to Postgres (if configured) and local SQLite."""
+    global _LAST_CLOUD_ERROR
     payload = {
         "event_type": str(event_type)[:32],
         "username": str(username or "").strip().upper()[:32],
@@ -188,7 +326,25 @@ def log_event(
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
 
-    _insert_sqlite(payload)
+    with _DB_LOCK:
+        try:
+            conn = sqlite3.connect(DB_PATH, timeout=5.0)
+            _record_event_conn(conn, payload, is_pg=False)
+            conn.close()
+        except Exception:
+            pass
+
+    db_url = _get_database_url()
+    if db_url:
+        try:
+            pg_conn = _connect_postgres(db_url)
+            try:
+                _record_event_conn(pg_conn, payload, is_pg=True)
+            finally:
+                pg_conn.close()
+            _LAST_CLOUD_ERROR = None
+        except Exception as exc:
+            _LAST_CLOUD_ERROR = f"PostgreSQL write error: {exc}"
 
 
 def _format_ist(iso_str):
@@ -318,30 +474,121 @@ def _short_device(ua):
     return "Other"
 
 
+def _fetch_stats_from_conn(conn, storage_name, limit=50, warning=None, is_pg=False):
+    _ensure_schema(conn, is_pg=is_pg)
+    today_ist = datetime.now(IST_OFFSET).strftime("%Y-%m-%d")
+
+    counts_cur = _exec_sql(
+        conn,
+        "SELECT event_type, COUNT(*) FROM login_logs GROUP BY event_type",
+        is_pg=is_pg,
+    )
+    counts = {ev: int(cnt) for ev, cnt in counts_cur.fetchall()}
+
+    since_utc = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    today_cur = _exec_sql(
+        conn,
+        "SELECT created_at FROM login_logs WHERE event_type = 'login_success' AND created_at >= ?",
+        (since_utc,),
+        is_pg=is_pg,
+    )
+    today_logins = sum(
+        1 for (created_at,) in today_cur.fetchall() if _ist_date_str(created_at) == today_ist
+    )
+
+    students_cur = _exec_sql(
+        conn,
+        """
+        SELECT username, student_name, login_count, last_pct, last_device, first_seen_at, last_seen_at
+        FROM students
+        ORDER BY last_seen_at DESC
+        LIMIT 5000
+        """,
+        is_pg=is_pg,
+    )
+    students_list = [
+        {
+            "username": uname,
+            "name": sname or "-",
+            "loginCount": int(lcount or 1),
+            "lastPct": pct,
+            "device": device or "-",
+            "firstSeenIST": _format_ist(first_seen),
+            "lastSeenIST": _format_ist(last_seen),
+        }
+        for uname, sname, lcount, pct, device, first_seen, last_seen in students_cur.fetchall()
+    ]
+
+    recent_cur = _exec_sql(
+        conn,
+        """
+        SELECT event_type, username, student_name, overall_pct, user_agent, created_at
+        FROM login_logs
+        WHERE event_type IN ('login_success', 'login_failed')
+        ORDER BY id DESC
+        LIMIT ?
+        """,
+        (int(limit),),
+        is_pg=is_pg,
+    )
+    recent_logins = [
+        {
+            "event": "success" if ev == "login_success" else "failed",
+            "username": (uname or "").strip().upper() or "-",
+            "name": (sname or "").strip() or "-",
+            "overallPct": pct,
+            "device": _short_device(ua),
+            "timeIST": _format_ist(created_at),
+        }
+        for ev, uname, sname, pct, ua, created_at in recent_cur.fetchall()
+    ]
+
+    return {
+        "success": True,
+        "storage": storage_name,
+        "warning": warning,
+        "summary": {
+            "totalVisits": counts.get("visit", 0),
+            "totalLogins": counts.get("login_success", 0),
+            "uniqueStudents": len(students_list),
+            "todayLogins": today_logins,
+            "demoUses": counts.get("demo", 0),
+            "failedLogins": counts.get("login_failed", 0),
+        },
+        "students": students_list,
+        "recentLogins": recent_logins,
+        "generatedAtIST": datetime.now(IST_OFFSET).strftime("%d %b %Y, %I:%M:%S %p"),
+    }
+
+
 def get_stats(limit=50):
-    """Fetches aggregated login and usage metrics from local SQLite."""
-    warning = None
+    """Fetches permanent student records and usage metrics from Postgres or SQLite."""
+    warning = _LAST_CLOUD_ERROR
+    db_url = _get_database_url()
+
+    if db_url:
+        try:
+            pg_conn = _connect_postgres(db_url)
+            try:
+                return _fetch_stats_from_conn(
+                    pg_conn, "postgres", limit=limit, warning=warning, is_pg=True
+                )
+            finally:
+                pg_conn.close()
+        except Exception as exc:
+            warning = f"PostgreSQL query error ({exc}); showing local SQLite fallback."
 
     with _DB_LOCK:
-        rows = []
         try:
             conn = sqlite3.connect(DB_PATH, timeout=5.0)
-            _ensure_sqlite_schema(conn)
-            conn.row_factory = sqlite3.Row
-            cur = conn.execute(
-                """
-                SELECT event_type, username, student_name, overall_pct, user_agent, created_at
-                FROM login_logs
-                ORDER BY id DESC
-                LIMIT 2000
-                """
-            )
-            rows = [dict(r) for r in cur.fetchall()]
-            conn.close()
+            try:
+                return _fetch_stats_from_conn(
+                    conn, "sqlite", limit=limit, warning=warning, is_pg=False
+                )
+            finally:
+                conn.close()
         except Exception as exc:
-            warning = f"SQLite read error: {exc}"
-
-    return _summarize_rows(rows, "sqlite", limit=limit, warning=warning)
+            return _summarize_rows([], "sqlite", limit=limit, warning=f"SQLite read error: {exc}")
 
 
 def render_admin_login_html(error_msg=""):
@@ -462,9 +709,27 @@ def render_admin_login_html(error_msg=""):
 def render_admin_html(stats, admin_key=""):
     """Renders a self-contained dark HTML dashboard for /admin."""
     s = stats.get("summary", {})
+    storage = stats.get("storage", "sqlite")
     warning = stats.get("warning")
 
-    badge = '<span class="badge local">🟡 Local SQLite DB (usage_stats.db)</span>'
+    if storage == "postgres":
+        badge = '<span class="badge cloud">🟢 Cloud PostgreSQL DB (Permanent)</span>'
+        setup_html = ""
+    else:
+        badge = (
+            '<span class="badge local">🟡 Local SQLite DB (Permanent on PC; resets on Render Free restarts unless DATABASE_URL is set)</span>'
+        )
+        setup_html = """
+    <details class="panel">
+      <summary style="cursor:pointer;font-weight:700;color:#fcd34d;font-size:0.92rem;">
+        💾 Make /admin Permanent Forever on Render (Add Free PostgreSQL DATABASE_URL)
+      </summary>
+      <ol style="margin:0.75rem 0 0 1.25rem;color:#d1d5db;font-size:0.86rem;line-height:1.65;">
+        <li>Create a free PostgreSQL database at <strong>neon.tech</strong> (or Render PostgreSQL) and copy its <code>postgresql://...</code> connection string.</li>
+        <li>In <strong>Render Dashboard → Your Service → Environment</strong>, add <code>DATABASE_URL</code> with that connection string and save — tables are created automatically.</li>
+      </ol>
+    </details>
+    """
 
     warning_html = (
         f'<div class="warn-box">⚠️ {html.escape(str(warning))}</div>'
@@ -493,11 +758,12 @@ def render_admin_html(stats, admin_key=""):
           <td>{html.escape(st['name'])}</td>
           <td><strong>{st['loginCount']}</strong></td>
           <td>{f"{st['lastPct']}%" if st['lastPct'] is not None else "-"}</td>
+          <td>{html.escape(st.get('firstSeenIST', '-'))}</td>
           <td>{html.escape(st['lastSeenIST'])}</td>
         </tr>
         """
         for st in stats.get("students", [])
-    ) or '<tr><td colspan="5" class="empty">No verified student logins yet.</td></tr>'
+    ) or '<tr><td colspan="6" class="empty">No verified student logins yet.</td></tr>'
 
     key_qs = f"?key={html.escape(str(admin_key), quote=True)}" if admin_key else ""
     stats_qs = f"?key={html.escape(str(admin_key), quote=True)}" if admin_key else ""
@@ -535,6 +801,7 @@ def render_admin_html(stats, admin_key=""):
       display: inline-block; padding: 0.35rem 0.7rem; border-radius: 999px;
       font-size: 0.78rem; font-weight: 600; margin-bottom: 1rem;
     }}
+    .badge.cloud {{ background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35); }}
     .badge.local {{ background: rgba(245, 158, 11, 0.14); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.35); }}
     .warn-box {{
       background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35);
@@ -581,6 +848,7 @@ def render_admin_html(stats, admin_key=""):
 
     {badge}
     {warning_html}
+    {setup_html}
 
     <div class="cards">
       <div class="card"><div class="lbl">Unique Students</div><div class="val">{s.get('uniqueStudents', 0)}</div></div>
@@ -595,7 +863,7 @@ def render_admin_html(stats, admin_key=""):
       <h2>🎓 Unique Students ({len(stats.get('students', []))})</h2>
       <table>
         <thead>
-          <tr><th>Roll / USN</th><th>Name</th><th>Logins</th><th>Latest %</th><th>Last Active (IST)</th></tr>
+          <tr><th>Roll / USN</th><th>Name</th><th>Logins</th><th>Latest %</th><th>First Seen (IST)</th><th>Last Active (IST)</th></tr>
         </thead>
         <tbody>{student_rows}</tbody>
       </table>
