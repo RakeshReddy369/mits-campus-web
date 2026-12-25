@@ -13,7 +13,6 @@ import socket
 import threading
 import webbrowser
 import urllib.parse
-from http import cookies
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from datetime import datetime, timezone
 
@@ -75,20 +74,25 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
         self.end_headers()
 
+    def _get_cookie(self, name):
+        cookie_header = self.headers.get('Cookie', '')
+        for part in cookie_header.split(';'):
+            part = part.strip()
+            if '=' not in part:
+                continue
+            k, v = part.split('=', 1)
+            if k.strip() == name:
+                return v.strip().strip('"')
+        return ''
+
     def _is_admin_request(self, query):
         provided_key = query.get('key', [''])[0] or self.headers.get('X-Admin-Key', '')
         if analytics_db.is_authorized(provided_key):
             return True, provided_key
 
-        cookie_header = self.headers.get('Cookie', '')
-        if cookie_header:
-            c = cookies.SimpleCookie()
-            try:
-                c.load(cookie_header)
-                if 'mits_admin_session' in c and analytics_db.verify_session_token(c['mits_admin_session'].value):
-                    return True, ''
-            except Exception:
-                pass
+        session_token = self._get_cookie('mits_admin_session')
+        if session_token and analytics_db.verify_session_token(session_token):
+            return True, ''
         return False, ''
 
     def do_OPTIONS(self):

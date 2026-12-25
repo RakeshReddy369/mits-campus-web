@@ -113,6 +113,7 @@ def get_admin_key():
     val = (
         os.environ.get("ADMIN_KEY")
         or os.environ.get("ADMIN_PASS")
+        or os.environ.get("ADMIN_PASSWORD")
         or os.environ.get("admin")
         or "mits-admin-2026"
     )
