@@ -3,7 +3,7 @@
  * Provides offline caching, lightning-fast load times, and installable app lifecycle.
  */
 
-const CACHE_NAME = 'mitscampusweb-cache-v2';
+const CACHE_NAME = 'mitscampusweb-cache-v3';
 
 const STATIC_ASSETS = [
   '/',

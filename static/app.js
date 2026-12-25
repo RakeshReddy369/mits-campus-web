@@ -186,6 +186,19 @@ class WebCampusApp {
       });
     }
 
+    const adminPortalBtn = document.getElementById('btn-admin-portal');
+    if (adminPortalBtn) {
+      adminPortalBtn.addEventListener('click', (e) => {
+        if (window.location.protocol === 'file:') {
+          e.preventDefault();
+          alert('Open the app via http://localhost:5000 (run.bat) or your Render HTTPS URL—Admin Login does not work on file:// pages.');
+          return;
+        }
+        e.preventDefault();
+        window.location.assign('/admin');
+      });
+    }
+
     const copyInstallBtn = document.getElementById('btn-copy-install-url');
     if (copyInstallBtn) {
       copyInstallBtn.addEventListener('click', () => {
@@ -210,6 +223,7 @@ class WebCampusApp {
         navigator.serviceWorker
           .register('/sw.js')
           .then((reg) => {
+            reg.update();
             console.log('[MITS CAMPUS WEB PWA] Service Worker registered:', reg.scope);
           })
           .catch((err) => {

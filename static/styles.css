@@ -1448,7 +1448,7 @@ body.theme-light .tab-btn.active {
     display: block !important;
   }
   body {
-    padding-bottom: 75px !important;
+    padding-bottom: 100px !important;
   }
 }
 
@@ -2119,6 +2119,8 @@ body.theme-light .tab-btn.active {
 .admin-access-row {
   margin-top: 0.9rem;
   text-align: center;
+  position: relative;
+  z-index: 20;
 }
 
 .admin-portal-link {
@@ -2129,10 +2131,13 @@ body.theme-light .tab-btn.active {
   font-weight: 600;
   color: var(--text-muted);
   text-decoration: none;
-  padding: 0.35rem 0.75rem;
+  padding: 0.4rem 0.85rem;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-color);
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  position: relative;
+  z-index: 20;
   transition: all 0.2s ease;
 }
 
