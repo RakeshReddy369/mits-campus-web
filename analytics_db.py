@@ -26,9 +26,13 @@ except ImportError:
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 IST_OFFSET = timezone(timedelta(hours=5, minutes=30))
 _DB_LOCK = threading.Lock()
+_PG_LOCK = threading.Lock()
+_PG_CONN = None
 _LAST_CLOUD_ERROR = None
 _SCHEMA_READY_SQLITE = False
 _SCHEMA_READY_PG = False
+_STATS_CACHE = None
+_STATS_CACHE_TTL = 15.0
 _LOG_QUEUE = queue.Queue(maxsize=1000)
 _WORKER_LOCK = threading.Lock()
 _WORKER_STARTED = False
@@ -107,6 +111,26 @@ def _connect_postgres(db_url):
         ssl_context=ssl_ctx,
         timeout=8,
     )
+
+
+def _get_pg_conn(db_url):
+    """Returns a persistent PostgreSQL connection (caller must hold _PG_LOCK)."""
+    global _PG_CONN
+    if _PG_CONN is not None:
+        return _PG_CONN
+    _PG_CONN = _connect_postgres(db_url)
+    return _PG_CONN
+
+
+def _reset_pg_conn():
+    """Closes and clears the cached PostgreSQL connection (caller must hold _PG_LOCK)."""
+    global _PG_CONN
+    if _PG_CONN is not None:
+        try:
+            _PG_CONN.close()
+        except Exception:
+            pass
+        _PG_CONN = None
 
 
 def get_admin_user():
@@ -328,7 +352,8 @@ def _record_event_conn(conn, payload, is_pg=False):
 
 
 def _persist_event(payload):
-    global _LAST_CLOUD_ERROR
+    global _LAST_CLOUD_ERROR, _STATS_CACHE
+    _STATS_CACHE = None
     with _DB_LOCK:
         try:
             conn = sqlite3.connect(DB_PATH, timeout=5.0)
@@ -339,15 +364,17 @@ def _persist_event(payload):
 
     db_url = _get_database_url()
     if db_url:
-        try:
-            pg_conn = _connect_postgres(db_url)
-            try:
-                _record_event_conn(pg_conn, payload, is_pg=True)
-            finally:
-                pg_conn.close()
-            _LAST_CLOUD_ERROR = None
-        except Exception as exc:
-            _LAST_CLOUD_ERROR = f"PostgreSQL write error: {exc}"
+        with _PG_LOCK:
+            for attempt in range(2):
+                try:
+                    pg_conn = _get_pg_conn(db_url)
+                    _record_event_conn(pg_conn, payload, is_pg=True)
+                    _LAST_CLOUD_ERROR = None
+                    break
+                except Exception as exc:
+                    _reset_pg_conn()
+                    if attempt == 1:
+                        _LAST_CLOUD_ERROR = f"PostgreSQL write error: {exc}"
 
 
 def _log_worker_loop():
@@ -531,7 +558,6 @@ def _short_device(ua):
 
 def _fetch_stats_from_conn(conn, storage_name, limit=50, warning=None, is_pg=False):
     _ensure_schema(conn, is_pg=is_pg)
-    today_ist = datetime.now(IST_OFFSET).strftime("%Y-%m-%d")
 
     counts_cur = _exec_sql(
         conn,
@@ -540,16 +566,19 @@ def _fetch_stats_from_conn(conn, storage_name, limit=50, warning=None, is_pg=Fal
     )
     counts = {ev: int(cnt) for ev, cnt in counts_cur.fetchall()}
 
-    since_utc = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    today_start_utc = (
+        datetime.now(IST_OFFSET)
+        .replace(hour=0, minute=0, second=0, microsecond=0)
+        .astimezone(timezone.utc)
+        .isoformat()
+    )
     today_cur = _exec_sql(
         conn,
-        "SELECT created_at FROM login_logs WHERE event_type = 'login_success' AND created_at >= ?",
-        (since_utc,),
+        "SELECT COUNT(*) FROM login_logs WHERE event_type = 'login_success' AND created_at >= ?",
+        (today_start_utc,),
         is_pg=is_pg,
     )
-    today_logins = sum(
-        1 for (created_at,) in today_cur.fetchall() if _ist_date_str(created_at) == today_ist
-    )
+    today_logins = int((today_cur.fetchone() or [0])[0] or 0)
 
     students_cur = _exec_sql(
         conn,
@@ -616,34 +645,61 @@ def _fetch_stats_from_conn(conn, storage_name, limit=50, warning=None, is_pg=Fal
     }
 
 
-def get_stats(limit=50):
+def get_stats(limit=50, force_refresh=False):
     """Fetches permanent student records and usage metrics from Postgres or SQLite."""
+    global _STATS_CACHE
+    now = time.monotonic()
+    cached = _STATS_CACHE
+    if (
+        not force_refresh
+        and cached is not None
+        and cached[0] == limit
+        and (now - cached[1]) < _STATS_CACHE_TTL
+    ):
+        return cached[2]
+
     warning = _LAST_CLOUD_ERROR
     db_url = _get_database_url()
 
     if db_url:
-        try:
-            pg_conn = _connect_postgres(db_url)
-            try:
-                return _fetch_stats_from_conn(
-                    pg_conn, "postgres", limit=limit, warning=warning, is_pg=True
-                )
-            finally:
-                pg_conn.close()
-        except Exception as exc:
-            warning = f"PostgreSQL query error ({exc}); showing local SQLite fallback."
+        with _PG_LOCK:
+            for attempt in range(2):
+                try:
+                    pg_conn = _get_pg_conn(db_url)
+                    res = _fetch_stats_from_conn(
+                        pg_conn, "postgres", limit=limit, warning=warning, is_pg=True
+                    )
+                    _STATS_CACHE = (limit, time.monotonic(), res)
+                    return res
+                except Exception as exc:
+                    _reset_pg_conn()
+                    if attempt == 1:
+                        warning = f"PostgreSQL query error ({exc}); showing local SQLite fallback."
 
     with _DB_LOCK:
         try:
             conn = sqlite3.connect(DB_PATH, timeout=5.0)
             try:
-                return _fetch_stats_from_conn(
+                res = _fetch_stats_from_conn(
                     conn, "sqlite", limit=limit, warning=warning, is_pg=False
                 )
+                _STATS_CACHE = (limit, time.monotonic(), res)
+                return res
             finally:
                 conn.close()
         except Exception as exc:
             return _summarize_rows([], "sqlite", limit=limit, warning=f"SQLite read error: {exc}")
+
+
+def warm_up_async():
+    """Pre-warms database connection, schema, and stats cache in background."""
+    def _warm():
+        try:
+            get_stats()
+        except Exception:
+            pass
+
+    threading.Thread(target=_warm, daemon=True, name="analytics-warmup").start()
 
 
 def render_admin_login_html(error_msg=""):

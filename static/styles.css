@@ -491,6 +491,14 @@ body.theme-light .brand-title {
   box-shadow: 0 0 0 3px rgba(156, 163, 175, 0.2);
 }
 
+.input-icon-wrap input:-webkit-autofill,
+.input-icon-wrap input:-webkit-autofill:hover,
+.input-icon-wrap input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px var(--bg-secondary) inset;
+  -webkit-text-fill-color: var(--text-main);
+  caret-color: var(--text-main);
+}
+
 .form-row {
   display: flex;
   gap: 1rem;

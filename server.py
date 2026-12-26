@@ -505,6 +505,8 @@ def run_server(preferred_port=8080):
     print(f"\n👉 Access MITS CAMPUS WEB at: {local_url}")
     print("   (Press Ctrl+C in terminal to stop server)\n")
 
+    analytics_db.warm_up_async()
+
     # Automatically open default browser when running locally (skip in cloud environments)
     if not os.environ.get('RENDER') and not os.environ.get('PORT'):
         def _auto_open():

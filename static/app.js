@@ -380,6 +380,7 @@ class WebCampusApp {
       });
       const res = await response.json().catch(() => ({}));
       if (response.ok && res.success) {
+        if (btnText) btnText.textContent = 'Opening Admin Dashboard...';
         window.location.assign(res.redirect || '/admin');
         return;
       }
@@ -392,10 +393,9 @@ class WebCampusApp {
         errBox.textContent = 'Unable to reach server for admin login.';
         errBox.classList.remove('hidden');
       }
-    } finally {
-      if (submitBtn) submitBtn.disabled = false;
-      if (btnText) btnText.textContent = 'Sign In & Open Admin Dashboard';
     }
+    if (submitBtn) submitBtn.disabled = false;
+    if (btnText) btnText.textContent = 'Sign In & Open Admin Dashboard';
   }
 
   openInstallModal() {
