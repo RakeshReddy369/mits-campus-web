@@ -195,7 +195,37 @@ class WebCampusApp {
           return;
         }
         e.preventDefault();
-        window.location.assign('/admin');
+        this.openAdminModal();
+      });
+    }
+
+    const closeAdminBtn = document.getElementById('btn-close-admin-modal');
+    if (closeAdminBtn) {
+      closeAdminBtn.addEventListener('click', () => this.closeAdminModal());
+    }
+
+    const adminModalBackdrop = document.getElementById('modal-admin-login');
+    if (adminModalBackdrop) {
+      adminModalBackdrop.addEventListener('click', (e) => {
+        if (e.target === adminModalBackdrop) this.closeAdminModal();
+      });
+    }
+
+    const toggleAdminPassBtn = document.getElementById('btn-toggle-admin-pass');
+    if (toggleAdminPassBtn) {
+      toggleAdminPassBtn.addEventListener('click', () => {
+        const passInput = document.getElementById('admin-modal-pass');
+        if (!passInput) return;
+        passInput.type = passInput.type === 'password' ? 'text' : 'password';
+        toggleAdminPassBtn.textContent = passInput.type === 'password' ? '👁️' : '🙈';
+      });
+    }
+
+    const adminLoginForm = document.getElementById('form-admin-login');
+    if (adminLoginForm) {
+      adminLoginForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        this.handleAdminLogin();
       });
     }
 
@@ -219,6 +249,15 @@ class WebCampusApp {
 
   registerServiceWorker() {
     if ('serviceWorker' in navigator) {
+      const hadController = !!navigator.serviceWorker.controller;
+      let refreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadController && !refreshing) {
+          refreshing = true;
+          window.location.reload();
+        }
+      });
+
       window.addEventListener('load', () => {
         navigator.serviceWorker
           .register('/sw.js')
@@ -298,6 +337,64 @@ class WebCampusApp {
       }
     } else {
       this.openInstallModal();
+    }
+  }
+
+  openAdminModal() {
+    const modal = document.getElementById('modal-admin-login');
+    const errBox = document.getElementById('admin-modal-error');
+    const passInput = document.getElementById('admin-modal-pass');
+    if (errBox) errBox.classList.add('hidden');
+    if (modal) modal.classList.remove('hidden');
+    if (passInput) {
+      passInput.value = '';
+      setTimeout(() => passInput.focus(), 50);
+    }
+  }
+
+  closeAdminModal() {
+    const modal = document.getElementById('modal-admin-login');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  async handleAdminLogin() {
+    const userInput = document.getElementById('admin-modal-user');
+    const passInput = document.getElementById('admin-modal-pass');
+    const errBox = document.getElementById('admin-modal-error');
+    const submitBtn = document.getElementById('btn-submit-admin-login');
+    const btnText = submitBtn ? submitBtn.querySelector('.btn-text') : null;
+
+    const username = userInput ? userInput.value.trim() : 'admin';
+    const password = passInput ? passInput.value : '';
+
+    if (errBox) errBox.classList.add('hidden');
+    if (submitBtn) submitBtn.disabled = true;
+    if (btnText) btnText.textContent = 'Signing in...';
+
+    try {
+      const response = await fetch('/api/admin-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ username, password })
+      });
+      const res = await response.json().catch(() => ({}));
+      if (response.ok && res.success) {
+        window.location.assign(res.redirect || '/admin');
+        return;
+      }
+      if (errBox) {
+        errBox.textContent = res.error || 'Invalid admin username or password.';
+        errBox.classList.remove('hidden');
+      }
+    } catch (err) {
+      if (errBox) {
+        errBox.textContent = 'Unable to reach server for admin login.';
+        errBox.classList.remove('hidden');
+      }
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+      if (btnText) btnText.textContent = 'Sign In & Open Admin Dashboard';
     }
   }
 

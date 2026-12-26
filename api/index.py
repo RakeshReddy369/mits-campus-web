@@ -18,19 +18,43 @@ if PARENT_DIR not in sys.path:
     sys.path.insert(0, PARENT_DIR)
 
 import gems_client
+import analytics_db
 
 
 class handler(BaseHTTPRequestHandler):
     """Vercel Python serverless handler."""
 
-    def _set_headers(self, status=200, content_type='application/json'):
+    def _set_headers(self, status=200, content_type='application/json', extra_headers=None):
         self.send_response(status)
         self.send_header('Content-Type', content_type)
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Admin-Key')
         self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
+        if extra_headers:
+            for k, v in extra_headers:
+                self.send_header(k, v)
         self.end_headers()
+
+    def _get_cookie(self, name):
+        cookie_header = self.headers.get('Cookie', '')
+        for part in cookie_header.split(';'):
+            part = part.strip()
+            if '=' not in part:
+                continue
+            k, v = part.split('=', 1)
+            if k.strip() == name:
+                return v.strip().strip('"')
+        return ''
+
+    def _is_admin_request(self, query):
+        provided_key = query.get('key', [''])[0] or self.headers.get('X-Admin-Key', '')
+        if analytics_db.is_authorized(provided_key):
+            return True, provided_key
+        session_token = self._get_cookie('mits_admin_session')
+        if session_token and analytics_db.verify_session_token(session_token):
+            return True, ''
+        return False, ''
 
     def do_OPTIONS(self):
         self._set_headers(200, 'text/plain')
@@ -70,9 +94,40 @@ class handler(BaseHTTPRequestHandler):
                 target_pct = float(target_str)
             except ValueError:
                 target_pct = 75.0
+            analytics_db.log_event('demo', user_agent=self.headers.get('User-Agent', ''))
             data = gems_client.get_demo_student_data(target_pct=target_pct)
             self._set_headers(200)
             self.wfile.write(json.dumps(data).encode('utf-8'))
+            return
+
+        elif path == '/api/stats':
+            ok, _ = self._is_admin_request(query)
+            if not ok:
+                self._set_headers(401)
+                self.wfile.write(json.dumps({'success': False, 'error': 'Invalid or missing admin credentials'}).encode('utf-8'))
+                return
+            stats = analytics_db.get_stats()
+            self._set_headers(200)
+            self.wfile.write(json.dumps(stats).encode('utf-8'))
+            return
+
+        elif path in ('/admin', '/admin/'):
+            if query.get('logout', [''])[0] == '1':
+                self.send_response(303)
+                self.send_header('Location', '/admin')
+                self.send_header('Set-Cookie', 'mits_admin_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0')
+                self.end_headers()
+                return
+            ok, key_used = self._is_admin_request(query)
+            if not ok:
+                page = analytics_db.render_admin_login_html()
+                self._set_headers(200, 'text/html; charset=utf-8')
+                self.wfile.write(page.encode('utf-8'))
+                return
+            stats = analytics_db.get_stats()
+            page = analytics_db.render_admin_html(stats, key_used)
+            self._set_headers(200, 'text/html; charset=utf-8')
+            self.wfile.write(page.encode('utf-8'))
             return
 
         self._set_headers(404)
@@ -83,12 +138,45 @@ class handler(BaseHTTPRequestHandler):
         path = parsed.path
 
         content_length = int(self.headers.get('Content-Length', 0))
-        post_data = self.rfile.read(content_length)
+        post_data = self.rfile.read(content_length) if content_length > 0 else b'{}'
+
+        if path in ('/admin', '/admin/'):
+            form = urllib.parse.parse_qs(post_data.decode('utf-8', errors='ignore'))
+            admin_user = form.get('username', [''])[0]
+            admin_pass = form.get('password', [''])[0]
+            if analytics_db.verify_admin_credentials(admin_user, admin_pass):
+                token = analytics_db.create_session_token()
+                self.send_response(303)
+                self.send_header('Location', '/admin')
+                self.send_header('Set-Cookie', f'mits_admin_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400')
+                self.end_headers()
+            else:
+                page = analytics_db.render_admin_login_html("Invalid admin username or password.")
+                self._set_headers(401, 'text/html; charset=utf-8')
+                self.wfile.write(page.encode('utf-8'))
+            return
 
         try:
             body = json.loads(post_data.decode('utf-8')) if post_data else {}
         except Exception:
             body = {}
+
+        if path == '/api/admin-login':
+            admin_user = str(body.get('username', '')).strip()
+            admin_pass = str(body.get('password', ''))
+            if analytics_db.verify_admin_credentials(admin_user, admin_pass):
+                token = analytics_db.create_session_token()
+                self._set_headers(
+                    200,
+                    extra_headers=[
+                        ('Set-Cookie', f'mits_admin_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400')
+                    ],
+                )
+                self.wfile.write(json.dumps({'success': True, 'redirect': '/admin'}).encode('utf-8'))
+            else:
+                self._set_headers(401)
+                self.wfile.write(json.dumps({'success': False, 'error': 'Invalid admin username or password.'}).encode('utf-8'))
+            return
 
         if path.endswith('/api/login') or path == '/api/login':
             username = body.get('username', '').strip()
@@ -107,6 +195,13 @@ class handler(BaseHTTPRequestHandler):
                 client = gems_client.WebCampusGemsClient()
                 data = client.scrape_full_data(username, password, target_pct=target_pct)
                 if data and data.get('success'):
+                    analytics_db.log_event(
+                        'login_success',
+                        username=username.upper(),
+                        student_name=data.get('student', {}).get('name', ''),
+                        overall_pct=data.get('overallAttendance', {}).get('percentage'),
+                        user_agent=self.headers.get('User-Agent', ''),
+                    )
                     self._set_headers(200)
                     self.wfile.write(json.dumps({
                         'success': True,
@@ -114,6 +209,11 @@ class handler(BaseHTTPRequestHandler):
                         'data': data
                     }).encode('utf-8'))
                 else:
+                    analytics_db.log_event(
+                        'login_failed',
+                        username=username,
+                        user_agent=self.headers.get('User-Agent', ''),
+                    )
                     self._set_headers(401)
                     self.wfile.write(json.dumps({
                         'success': False,

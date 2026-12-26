@@ -3,7 +3,7 @@
  * Provides offline caching, lightning-fast load times, and installable app lifecycle.
  */
 
-const CACHE_NAME = 'mitscampusweb-cache-v3';
+const CACHE_NAME = 'mitscampusweb-cache-v4';
 
 const STATIC_ASSETS = [
   '/',
@@ -44,8 +44,12 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Never intercept or cache /admin or /api/stats (preserve cookies, redirects & live stats)
-  if (url.pathname.startsWith('/admin') || url.pathname === '/api/stats') {
+  // Never intercept or cache /admin or admin APIs (preserve cookies, redirects & live stats)
+  if (
+    url.pathname.startsWith('/admin') ||
+    url.pathname === '/api/stats' ||
+    url.pathname === '/api/admin-login'
+  ) {
     return;
   }
 
@@ -82,7 +86,38 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static Assets: Cache-first with background network refresh (Stale-While-Revalidate)
+  // Core shell & navigation: Network-First so UI updates apply immediately
+  const isCoreShell =
+    event.request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname === '/index.html' ||
+    url.pathname === '/app.js' ||
+    url.pathname === '/styles.css';
+
+  if (isCoreShell) {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+            const responseClone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(event.request, responseClone);
+            });
+          }
+          return networkResponse;
+        })
+        .catch(async () => {
+          const cachedResponse = await caches.match(event.request);
+          if (cachedResponse) return cachedResponse;
+          if (event.request.mode === 'navigate') {
+            return caches.match('/index.html');
+          }
+        })
+    );
+    return;
+  }
+
+  // Other Static Assets: Cache-first with background network refresh (Stale-While-Revalidate)
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       const fetchPromise = fetch(event.request)
@@ -95,12 +130,7 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() => {
-          // If offline and request is navigation, return cached index.html
-          if (event.request.mode === 'navigate') {
-            return caches.match('/index.html');
-          }
-        });
+        .catch(() => cachedResponse);
 
       return cachedResponse || fetchPromise;
     })

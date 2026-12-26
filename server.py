@@ -65,13 +65,16 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-cache, must-revalidate')
         super().end_headers()
 
-    def _set_headers(self, status=200, content_type='application/json'):
+    def _set_headers(self, status=200, content_type='application/json', extra_headers=None):
         self.send_response(status)
         self.send_header('Content-Type', content_type)
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Admin-Key')
         self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
+        if extra_headers:
+            for k, v in extra_headers:
+                self.send_header(k, v)
         self.end_headers()
 
     def _get_cookie(self, name):
@@ -184,7 +187,7 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
             self.wfile.write(json.dumps(stats).encode('utf-8'))
             return
 
-        elif path == '/admin':
+        elif path in ('/admin', '/admin/'):
             if query.get('logout', [''])[0] == '1':
                 self.send_response(303)
                 self.send_header('Location', '/admin')
@@ -231,7 +234,7 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
         content_len = int(self.headers.get('Content-Length', 0))
         body_bytes = self.rfile.read(content_len) if content_len > 0 else b'{}'
 
-        if path == '/admin':
+        if path in ('/admin', '/admin/'):
             form = urllib.parse.parse_qs(body_bytes.decode('utf-8', errors='ignore'))
             admin_user = form.get('username', [''])[0]
             admin_pass = form.get('password', [''])[0]
@@ -251,6 +254,23 @@ class WebCampusHandler(SimpleHTTPRequestHandler):
             body = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
         except Exception:
             body = {}
+
+        if path == '/api/admin-login':
+            admin_user = str(body.get('username', '')).strip()
+            admin_pass = str(body.get('password', ''))
+            if analytics_db.verify_admin_credentials(admin_user, admin_pass):
+                token = analytics_db.create_session_token()
+                self._set_headers(
+                    200,
+                    extra_headers=[
+                        ('Set-Cookie', f'mits_admin_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400')
+                    ],
+                )
+                self.wfile.write(json.dumps({'success': True, 'redirect': '/admin'}).encode('utf-8'))
+            else:
+                self._set_headers(401)
+                self.wfile.write(json.dumps({'success': False, 'error': 'Invalid admin username or password.'}).encode('utf-8'))
+            return
 
         if path == '/api/login':
             username = body.get('username', '').strip()
