@@ -2154,3 +2154,302 @@ body.theme-light .tab-btn.active {
   border-color: rgba(255, 255, 255, 0.22);
   background: rgba(255, 255, 255, 0.08);
 }
+
+/* ==========================================================================
+   SMART DAY-LEAVE PLANNER
+   ========================================================================== */
+.leave-mode-switch {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.leave-controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 1rem 1.15rem;
+  margin-bottom: 1.25rem;
+}
+
+.leave-date-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  align-items: flex-end;
+}
+
+.leave-date-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.leave-date-field label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.leave-date-input {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  outline: none;
+  color-scheme: dark;
+}
+
+body.theme-light .leave-date-input {
+  color-scheme: light;
+}
+
+.leave-date-input:focus {
+  border-color: var(--border-focus);
+}
+
+.leave-quick-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.leave-verdict-card {
+  border-radius: var(--radius-md);
+  padding: 1.15rem 1.25rem;
+  margin-bottom: 1.35rem;
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.leave-verdict-card.verdict-safe {
+  background: var(--emerald-bg);
+  border-color: var(--emerald-border);
+}
+
+.leave-verdict-card.verdict-partial {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+}
+
+.leave-verdict-card.verdict-danger {
+  background: var(--rose-bg);
+  border-color: var(--rose-border);
+}
+
+.verdict-main {
+  flex: 1;
+  min-width: 240px;
+}
+
+.verdict-title {
+  font-size: 1.05rem;
+  font-weight: 800;
+  margin-bottom: 0.25rem;
+}
+
+.verdict-sub {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.verdict-metrics {
+  display: flex;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.verdict-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.verdict-stat-lbl {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.verdict-stat-val {
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-family: var(--font-mono);
+}
+
+.leave-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.leave-section-head h4 {
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
+.leave-periods-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.leave-day-group-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-top: 0.45rem;
+}
+
+.leave-period-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-left: 4px solid var(--emerald);
+  border-radius: var(--radius-md);
+  padding: 0.9rem 1.05rem;
+  transition: border-color 0.2s ease, opacity 0.2s ease;
+}
+
+.leave-period-card.status-caution {
+  border-left-color: var(--amber);
+}
+
+.leave-period-card.status-danger {
+  border-left-color: var(--rose);
+}
+
+.leave-period-card.is-attending {
+  border-left-color: var(--primary);
+  opacity: 0.88;
+}
+
+.leave-period-info {
+  flex: 1;
+  min-width: 220px;
+}
+
+.leave-period-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  margin-bottom: 0.25rem;
+}
+
+.leave-period-name {
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.leave-period-impact {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.leave-pct-shift {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+}
+
+.leave-toggle-btn {
+  min-width: 112px;
+  padding: 0.42rem 0.75rem;
+  border-radius: 9999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.leave-toggle-btn.skip-active {
+  background: var(--rose-bg);
+  border-color: var(--rose-border);
+  color: var(--rose);
+}
+
+.leave-toggle-btn.attend-active {
+  background: var(--emerald-bg);
+  border-color: var(--emerald-border);
+  color: var(--emerald);
+}
+
+.leave-week-rank-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 0.9rem;
+}
+
+.rank-day-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  cursor: pointer;
+  text-align: left;
+  color: var(--text-main);
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.rank-day-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-focus);
+}
+
+.rank-day-card.rank-best {
+  border-color: var(--emerald-border);
+  background: var(--emerald-bg);
+}
+
+.rank-day-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.45rem;
+}
+
+.rank-day-name {
+  font-weight: 800;
+  font-size: 0.98rem;
+}
+
+.rank-day-stats {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}

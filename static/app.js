@@ -19,6 +19,10 @@ class WebCampusApp {
       simulations: {},
       currentTab: 'tab-overview',
       selectedTimetableDay: 'All',
+      leaveMode: 'single',
+      leaveStartDate: '',
+      leaveEndDate: '',
+      leaveAttendOverrides: {},
       theme: localStorage.getItem('webcampus_theme') || 'theme-dark'
     };
 
@@ -112,6 +116,52 @@ class WebCampusApp {
     const resetSimBtn = document.getElementById('btn-reset-simulator');
     if (resetSimBtn) {
       resetSimBtn.addEventListener('click', () => this.resetSimulations());
+    }
+
+    const leaveModeBtns = document.querySelectorAll('[data-leave-mode]');
+    leaveModeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.setLeaveMode(btn.getAttribute('data-leave-mode'));
+      });
+    });
+
+    const leaveStartInput = document.getElementById('leave-start-date');
+    if (leaveStartInput) {
+      leaveStartInput.addEventListener('change', (e) => {
+        this.state.leaveStartDate = e.target.value;
+        if (this.state.leaveMode === 'single' || !this.state.leaveEndDate || this.state.leaveEndDate < e.target.value) {
+          this.state.leaveEndDate = e.target.value;
+          const endEl = document.getElementById('leave-end-date');
+          if (endEl) endEl.value = e.target.value;
+        }
+        this.state.leaveAttendOverrides = {};
+        document.querySelectorAll('[data-quick-leave]').forEach(p => p.classList.remove('active'));
+        this.renderLeavePlanner();
+      });
+    }
+
+    const leaveEndInput = document.getElementById('leave-end-date');
+    if (leaveEndInput) {
+      leaveEndInput.addEventListener('change', (e) => {
+        this.state.leaveEndDate = e.target.value;
+        this.state.leaveAttendOverrides = {};
+        this.renderLeavePlanner();
+      });
+    }
+
+    const quickLeavePills = document.querySelectorAll('[data-quick-leave]');
+    quickLeavePills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        this.applyQuickLeaveSelection(pill.getAttribute('data-quick-leave'));
+      });
+    });
+
+    const resetLeaveBtn = document.getElementById('btn-reset-leave-toggles');
+    if (resetLeaveBtn) {
+      resetLeaveBtn.addEventListener('click', () => {
+        this.state.leaveAttendOverrides = {};
+        this.renderLeavePlanner();
+      });
     }
 
     const exportJsonBtn = document.getElementById('btn-export-json');
@@ -666,6 +716,7 @@ class WebCampusApp {
     this.renderSubjects();
     this.renderSimulator();
     this.renderTimetable();
+    this.renderLeavePlanner();
     this.renderReport();
   }
 
@@ -717,6 +768,7 @@ class WebCampusApp {
     this.renderDashboard();
     this.renderSubjects();
     this.updateSimulatorCalculations();
+    this.renderLeavePlanner();
     this.renderReport();
   }
 
@@ -1097,6 +1149,417 @@ class WebCampusApp {
             `).join('')}
           </div>
         </div>
+      `;
+    }).join('');
+  }
+
+  toLocalDateStr(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  parseLocalDateStr(str) {
+    if (!str || !/^\d{4}-\d{2}-\d{2}$/.test(str)) return null;
+    const [y, m, d] = str.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  getWeekdayName(date) {
+    return ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][date.getDay()];
+  }
+
+  setLeaveMode(mode) {
+    this.state.leaveMode = mode === 'range' ? 'range' : 'single';
+    const singleBtn = document.getElementById('btn-leave-mode-single');
+    const rangeBtn = document.getElementById('btn-leave-mode-range');
+    const endWrap = document.getElementById('wrap-leave-end-date');
+    const startLbl = document.getElementById('lbl-leave-start-date');
+
+    if (singleBtn) singleBtn.classList.toggle('active', this.state.leaveMode === 'single');
+    if (rangeBtn) rangeBtn.classList.toggle('active', this.state.leaveMode === 'range');
+    if (endWrap) endWrap.classList.toggle('hidden', this.state.leaveMode === 'single');
+    if (startLbl) startLbl.textContent = this.state.leaveMode === 'range' ? 'Start Date' : 'Leave Date';
+
+    if (this.state.leaveMode === 'single') {
+      this.state.leaveEndDate = this.state.leaveStartDate;
+    } else if (!this.state.leaveEndDate || this.state.leaveEndDate <= this.state.leaveStartDate) {
+      const start = this.parseLocalDateStr(this.state.leaveStartDate) || new Date();
+      const plusTwo = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 2);
+      this.state.leaveEndDate = this.toLocalDateStr(plusTwo);
+    }
+
+    const endInput = document.getElementById('leave-end-date');
+    if (endInput && this.state.leaveEndDate) endInput.value = this.state.leaveEndDate;
+    this.state.leaveAttendOverrides = {};
+    this.renderLeavePlanner();
+  }
+
+  applyQuickLeaveSelection(choice) {
+    const now = new Date();
+    const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    let targetDate = base;
+
+    if (choice === 'tomorrow') {
+      targetDate = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1);
+    } else if (choice !== 'today') {
+      const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      const wantIdx = dayNames.indexOf(choice);
+      if (wantIdx !== -1) {
+        let diff = (wantIdx - base.getDay() + 7) % 7;
+        if (diff === 0) diff = 7;
+        targetDate = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diff);
+      }
+    }
+
+    const dateStr = this.toLocalDateStr(targetDate);
+    this.state.leaveStartDate = dateStr;
+    this.state.leaveEndDate = dateStr;
+    this.state.leaveAttendOverrides = {};
+
+    const startInput = document.getElementById('leave-start-date');
+    const endInput = document.getElementById('leave-end-date');
+    if (startInput) startInput.value = dateStr;
+    if (endInput) endInput.value = dateStr;
+
+    if (this.state.leaveMode === 'range') {
+      this.setLeaveMode('single');
+    }
+
+    document.querySelectorAll('[data-quick-leave]').forEach(p => {
+      p.classList.toggle('active', p.getAttribute('data-quick-leave') === choice);
+    });
+    this.renderLeavePlanner();
+  }
+
+  matchAttendanceSubject(cls) {
+    const list = this.state.attendance || [];
+    if (!list.length || !cls) return null;
+
+    const codeNorm = String(cls.code || '').trim().toUpperCase();
+    const nameNorm = String(cls.subjectName || '').trim().toUpperCase().replace(/\s+/g, ' ');
+
+    if (codeNorm) {
+      const byCode = list.find(s => String(s.code || '').trim().toUpperCase() === codeNorm);
+      if (byCode) return byCode;
+    }
+
+    if (nameNorm) {
+      const byName = list.find(s => String(s.subjectName || '').trim().toUpperCase().replace(/\s+/g, ' ') === nameNorm);
+      if (byName) return byName;
+
+      const strip = str => str.replace(/[^A-Z0-9]/g, '');
+      const cleanName = strip(nameNorm);
+      if (cleanName) {
+        const byFuzzy = list.find(s => {
+          const cand = strip(String(s.subjectName || '').toUpperCase());
+          return cand && (cand === cleanName || cand.includes(cleanName) || cleanName.includes(cand));
+        });
+        if (byFuzzy) return byFuzzy;
+      }
+    }
+    return null;
+  }
+
+  toggleLeavePeriod(periodKey) {
+    this.state.leaveAttendOverrides[periodKey] = !this.state.leaveAttendOverrides[periodKey];
+    this.renderLeavePlanner();
+  }
+
+  computeLeaveProjection(dayEntries, useOverrides = true) {
+    const missedByKey = {};
+    const periodRows = [];
+    const target = this.state.targetPercentage || 75;
+
+    dayEntries.forEach(entry => {
+      (entry.classes || []).forEach((cls, idx) => {
+        const periodKey = `${entry.dateStr}|${idx}`;
+        const willAttend = useOverrides ? !!this.state.leaveAttendOverrides[periodKey] : false;
+        const matched = this.matchAttendanceSubject(cls);
+        const subjKey = matched ? (matched.code || matched.subjectName) : null;
+
+        if (subjKey && !willAttend) {
+          missedByKey[subjKey] = (missedByKey[subjKey] || 0) + 1;
+        }
+        periodRows.push({
+          ...entry,
+          cls,
+          periodKey,
+          willAttend,
+          matched,
+          subjKey
+        });
+      });
+    });
+
+    const isTTCode = code => ['TECHNICALTRAINING', 'APTITUDE', 'SOFTSKILLS', 'TT'].includes(String(code || '').toUpperCase());
+
+    const projectedByKey = {};
+    let sumOffPct = 0;
+    let countOff = 0;
+
+    (this.state.attendance || []).forEach(s => {
+      const key = s.code || s.subjectName;
+      const missed = missedByKey[key] || 0;
+      const newAtt = s.attended;
+      const newCond = s.conducted + missed;
+      const insights = this.calculateSubjectInsights(newAtt, newCond, target);
+      const deltaPct = round(insights.percentage - s.percentage, 2);
+
+      projectedByKey[key] = {
+        ...s,
+        missed,
+        newAtt,
+        newCond,
+        newPct: insights.percentage,
+        deltaPct,
+        newSafeBunks: insights.safeBunks,
+        newClassesNeeded: insights.classesNeeded
+      };
+
+      if (!isTTCode(s.code)) {
+        sumOffPct += insights.percentage;
+        countOff++;
+      }
+    });
+
+    const currentOffPct = this.state.overallAttendance ? this.state.overallAttendance.percentage : 0;
+    const projectedOffPct = countOff > 0 ? round(sumOffPct / countOff, 2) : currentOffPct;
+    const netOffDelta = round(projectedOffPct - currentOffPct, 2);
+
+    const skippedPeriods = periodRows.filter(r => !r.willAttend);
+    const unsafeSubjectKeys = new Set();
+    const safeSkipPeriods = [];
+    const mustAttendPeriods = [];
+
+    periodRows.forEach(row => {
+      if (!row.subjKey || !projectedByKey[row.subjKey]) return;
+      const proj = projectedByKey[row.subjKey];
+      const belowTarget = proj.newPct < target;
+      row.proj = proj;
+
+      if (!row.willAttend) {
+        if (belowTarget) {
+          unsafeSubjectKeys.add(row.subjKey);
+          mustAttendPeriods.push(row);
+        } else {
+          safeSkipPeriods.push(row);
+        }
+      }
+    });
+
+    return {
+      periodRows,
+      projectedByKey,
+      currentOffPct,
+      projectedOffPct,
+      netOffDelta,
+      totalScheduled: periodRows.length,
+      totalSkipped: skippedPeriods.length,
+      unsafeCount: unsafeSubjectKeys.size,
+      safeSkipCount: safeSkipPeriods.length,
+      mustAttendCount: mustAttendPeriods.length
+    };
+  }
+
+  renderLeavePlanner() {
+    const verdictEl = document.getElementById('leave-verdict-banner');
+    const periodsEl = document.getElementById('leave-periods-container');
+    const rankEl = document.getElementById('leave-week-rank-grid');
+    if (!verdictEl || !periodsEl || !rankEl) return;
+
+    if (!this.state.leaveStartDate) {
+      const now = new Date();
+      const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      const tStr = this.toLocalDateStr(tomorrow);
+      this.state.leaveStartDate = tStr;
+      this.state.leaveEndDate = tStr;
+    }
+
+    const startInput = document.getElementById('leave-start-date');
+    const endInput = document.getElementById('leave-end-date');
+    if (startInput && startInput.value !== this.state.leaveStartDate) startInput.value = this.state.leaveStartDate;
+    if (endInput && endInput.value !== this.state.leaveEndDate) endInput.value = this.state.leaveEndDate || this.state.leaveStartDate;
+
+    const tt = this.state.weeklyTimetable || {};
+    const target = this.state.targetPercentage || 75;
+
+    const startDt = this.parseLocalDateStr(this.state.leaveStartDate) || new Date();
+    let endDt = this.state.leaveMode === 'range'
+      ? (this.parseLocalDateStr(this.state.leaveEndDate) || startDt)
+      : startDt;
+    if (endDt < startDt) endDt = startDt;
+
+    const dayEntries = [];
+    const maxDays = 14;
+    for (let i = 0; i < maxDays; i++) {
+      const cur = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate() + i);
+      if (cur > endDt) break;
+      const dStr = this.toLocalDateStr(cur);
+      const weekday = this.getWeekdayName(cur);
+      const classes = tt[weekday] || [];
+      dayEntries.push({
+        dateStr: dStr,
+        dateLabel: cur.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }),
+        weekday,
+        classes
+      });
+    }
+
+    const proj = this.computeLeaveProjection(dayEntries, true);
+
+    if (proj.totalScheduled === 0) {
+      verdictEl.className = 'leave-verdict-card verdict-safe';
+      verdictEl.innerHTML = `
+        <div class="verdict-main">
+          <div class="verdict-title">🎉 No Classes Scheduled — 100% Free Day!</div>
+          <div class="verdict-sub">Your timetable shows 0 periods for the selected date${dayEntries.length > 1 ? 's' : ''}. Your attendance stays untouched at ${proj.currentOffPct}%.</div>
+        </div>
+        <div class="verdict-metrics">
+          <div class="verdict-stat">
+            <span class="verdict-stat-lbl">Official %</span>
+            <span class="verdict-stat-val" style="color:var(--emerald)">${proj.currentOffPct}%</span>
+          </div>
+        </div>
+      `;
+      periodsEl.innerHTML = `
+        <div style="padding: 1.5rem; text-align: center; color: var(--text-muted); background: var(--bg-secondary); border-radius: var(--radius-md); border: 1px solid var(--border-color);">
+          No periods scheduled on ${dayEntries.map(d => escapeHtml(d.dateLabel)).join(', ')}.
+        </div>
+      `;
+    } else {
+      let vClass = 'verdict-safe';
+      let vTitle = '✅ Safe to Take Full Leave!';
+      let vSub = `All scheduled subjects stay ≥${Math.round(target)}% even if you skip all ${proj.totalSkipped} period${proj.totalSkipped !== 1 ? 's' : ''}.`;
+
+      if (proj.totalSkipped === 0) {
+        vClass = 'verdict-safe';
+        vTitle = '📚 Attending All Scheduled Periods';
+        vSub = 'Every period is currently marked Attend. Click any period below to test skipping it.';
+      } else if (proj.unsafeCount > 0 && proj.safeSkipCount > 0) {
+        vClass = 'verdict-partial';
+        vTitle = `⚠️ Partial Bunk Recommended (${proj.unsafeCount} Subject${proj.unsafeCount !== 1 ? 's' : ''} at Risk)`;
+        vSub = `${proj.safeSkipCount} period${proj.safeSkipCount !== 1 ? 's are' : ' is'} safe to skip, but ${proj.mustAttendCount} period${proj.mustAttendCount !== 1 ? 's' : ''} will drop below ${Math.round(target)}%. Toggle risky ones to "Attend" below!`;
+      } else if (proj.unsafeCount > 0) {
+        vClass = 'verdict-danger';
+        vTitle = '🚨 High Risk — Avoid Skipping Full Day';
+        vSub = `${proj.unsafeCount} scheduled subject${proj.unsafeCount !== 1 ? 's' : ''} would fall below ${Math.round(target)}%.`;
+      }
+
+      const projColor = proj.projectedOffPct >= target ? 'var(--emerald)' : (proj.projectedOffPct >= 65 ? 'var(--amber)' : 'var(--rose)');
+      const deltaColor = proj.netOffDelta >= 0 ? 'var(--emerald)' : 'var(--rose)';
+
+      verdictEl.className = `leave-verdict-card ${vClass}`;
+      verdictEl.innerHTML = `
+        <div class="verdict-main">
+          <div class="verdict-title">${vTitle}</div>
+          <div class="verdict-sub">${vSub}</div>
+        </div>
+        <div class="verdict-metrics">
+          <div class="verdict-stat">
+            <span class="verdict-stat-lbl">Core % Shift</span>
+            <span class="verdict-stat-val" style="color:${projColor}">${proj.currentOffPct}% &rarr; ${proj.projectedOffPct}%</span>
+          </div>
+          <div class="verdict-stat">
+            <span class="verdict-stat-lbl">Net Impact</span>
+            <span class="verdict-stat-val" style="color:${deltaColor}">${proj.netOffDelta >= 0 ? '+' : ''}${proj.netOffDelta}%</span>
+          </div>
+          <div class="verdict-stat">
+            <span class="verdict-stat-lbl">Skipping</span>
+            <span class="verdict-stat-val">${proj.totalSkipped}/${proj.totalScheduled}</span>
+          </div>
+        </div>
+      `;
+
+      const showGroupHeaders = dayEntries.length > 1;
+      const chunks = [];
+      dayEntries.forEach(entry => {
+        if (!entry.classes.length) return;
+        if (showGroupHeaders) {
+          chunks.push(`<div class="leave-day-group-title">📌 ${escapeHtml(entry.dateLabel)} (${entry.classes.length} Periods)</div>`);
+        }
+        entry.classes.forEach((cls, idx) => {
+          const row = proj.periodRows.find(r => r.dateStr === entry.dateStr && r.cls === cls && r.periodKey === `${entry.dateStr}|${idx}`);
+          const p = row && row.proj ? row.proj : null;
+          let statusClass = 'status-safe';
+          let chipHtml = '<span class="period-status-chip badge-gray">ℹ️ Not Tracked in GEMS</span>';
+          let shiftHtml = '<span style="color:var(--text-muted)">No attendance record</span>';
+
+          if (row && row.willAttend && p) {
+            statusClass = 'is-attending';
+            chipHtml = '<span class="period-status-chip badge-gray">📘 Attending</span>';
+            shiftHtml = `<span>${p.percentage}% (No loss)</span>`;
+          } else if (p) {
+            const isSafe = p.newPct >= target;
+            const isWarn = !isSafe && p.newPct >= 65;
+            statusClass = isSafe ? 'status-safe' : (isWarn ? 'status-caution' : 'status-danger');
+            chipHtml = isSafe
+              ? `<span class="period-status-chip badge-green">🟢 Safe to Skip (${p.newSafeBunks} left)</span>`
+              : `<span class="period-status-chip ${isWarn ? 'badge-orange' : 'badge-red'}">${isWarn ? '🟡 Drops Below ' + Math.round(target) + '%' : '🔴 Critical (+' + p.newClassesNeeded + ' needed)'}</span>`;
+            const pctColor = isSafe ? 'var(--emerald)' : (isWarn ? 'var(--amber)' : 'var(--rose)');
+            shiftHtml = `
+              <div>${p.percentage}% &rarr; <strong style="color:${pctColor}">${p.newPct}%</strong></div>
+              <div style="font-size:0.74rem;color:var(--rose)">${p.deltaPct}% (${p.newAtt}/${p.newCond})</div>
+            `;
+          }
+
+          const toggleCls = row && row.willAttend ? 'attend-active' : 'skip-active';
+          const toggleText = row && row.willAttend ? '✅ Attending' : '🚫 Skipping';
+
+          chunks.push(`
+            <div class="leave-period-card ${statusClass}">
+              <div class="leave-period-info">
+                <div class="leave-period-meta">
+                  <span class="period-time">⏰ ${escapeHtml(cls.time || '00:00:00')}</span>
+                  ${cls.roomNo ? `<span>📍 ${escapeHtml(cls.roomNo)}</span>` : ''}
+                  ${cls.facultyName ? `<span>👤 ${escapeHtml(cls.facultyName)}</span>` : ''}
+                </div>
+                <div class="leave-period-name">${escapeHtml(cls.subjectName || 'Subject')}</div>
+              </div>
+              <div class="leave-period-impact">
+                ${chipHtml}
+                <div class="leave-pct-shift">${shiftHtml}</div>
+                <button type="button" class="leave-toggle-btn ${toggleCls}" onclick="app.toggleLeavePeriod('${escapeHtml(`${entry.dateStr}|${idx}`)}')">${toggleText}</button>
+              </div>
+            </div>
+          `);
+        });
+      });
+      periodsEl.innerHTML = chunks.join('');
+    }
+
+    // Weekly Best Day to Bunk Ranking
+    const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const rankings = weekdays
+      .filter(d => Array.isArray(tt[d]) && tt[d].length > 0)
+      .map(day => {
+        const res = this.computeLeaveProjection([{ dateStr: day, dateLabel: day, weekday: day, classes: tt[day] }], false);
+        return { day, ...res };
+      })
+      .sort((a, b) => (a.unsafeCount - b.unsafeCount) || (b.netOffDelta - a.netOffDelta) || (a.totalScheduled - b.totalScheduled));
+
+    if (!rankings.length) {
+      rankEl.innerHTML = `<p style="color:var(--text-muted);">No weekly timetable entries available to rank.</p>`;
+      return;
+    }
+
+    rankEl.innerHTML = rankings.map((r, idx) => {
+      const isBest = idx === 0;
+      const badge = r.unsafeCount === 0
+        ? `<span class="period-status-chip badge-green">All ≥${Math.round(target)}%</span>`
+        : `<span class="period-status-chip badge-red">${r.unsafeCount} at risk</span>`;
+      return `
+        <button type="button" class="rank-day-card ${isBest ? 'rank-best' : ''}" onclick="app.applyQuickLeaveSelection('${r.day}')">
+          <div class="rank-day-top">
+            <span class="rank-day-name">${isBest ? '🏆 ' : ''}${r.day}</span>
+            ${badge}
+          </div>
+          <div class="rank-day-stats">
+            <span>Periods scheduled: <strong>${r.totalScheduled}</strong></span>
+            <span>Core impact: <strong style="color:${r.unsafeCount === 0 ? 'var(--emerald)' : 'var(--rose)'}">${r.netOffDelta >= 0 ? '+' : ''}${r.netOffDelta}%</strong> (${r.projectedOffPct}%)</span>
+          </div>
+        </button>
       `;
     }).join('');
   }
