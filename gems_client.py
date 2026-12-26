@@ -16,10 +16,12 @@ import urllib.parse
 import http.cookiejar
 import gzip
 import io
+from concurrent.futures import ThreadPoolExecutor
 
 # Optional requests fallback
 try:
     import requests
+    from requests.adapters import HTTPAdapter
     HAS_REQUESTS = True
 except ImportError:
     HAS_REQUESTS = False
@@ -224,7 +226,7 @@ def calculate_attendance_insights(attended, conducted, target_pct=75.0):
 
 
 class GemsSession:
-    """Session handler that uses urllib or requests transparently."""
+    """Session handler that uses requests.Session (connection pooling) or urllib."""
     def __init__(self):
         self.headers = {
             'User-Agent': 'Dalvik/2.1.0 (Linux; U; Android 15; SM-G990B2 Build/AP3A.240905.015.A2)',
@@ -232,10 +234,33 @@ class GemsSession:
             'Accept-Encoding': 'gzip',
             'Accept-Charset': 'UTF-8'
         }
-        self.cookie_jar = http.cookiejar.CookieJar()
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.cookie_jar))
+        if HAS_REQUESTS:
+            self.req_session = requests.Session()
+            self.req_session.headers.update(self.headers)
+            adapter = HTTPAdapter(pool_connections=4, pool_maxsize=4)
+            self.req_session.mount('http://', adapter)
+            self.req_session.mount('https://', adapter)
+            self.cookie_jar = None
+            self.opener = None
+        else:
+            self.req_session = None
+            self.cookie_jar = http.cookiejar.CookieJar()
+            self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.cookie_jar))
 
-    def get(self, url, params=None, timeout=15):
+    def clone_with_cookies(self):
+        """Returns a thread-safe session copy pre-populated with current cookies."""
+        cloned = GemsSession()
+        if HAS_REQUESTS and self.req_session is not None:
+            cloned.req_session.cookies.update(self.req_session.cookies)
+        elif self.cookie_jar is not None and cloned.cookie_jar is not None:
+            for c in self.cookie_jar:
+                cloned.cookie_jar.set_cookie(c)
+        return cloned
+
+    def get(self, url, params=None, timeout=10):
+        if self.req_session is not None:
+            return self.req_session.get(url, params=params, timeout=timeout)
+
         if params:
             query = urllib.parse.urlencode(params)
             url = f"{url}?{query}" if '?' not in url else f"{url}&{query}"
@@ -514,17 +539,33 @@ class WebCampusGemsClient:
         return normalized
 
     def scrape_full_data(self, username, password, target_pct=75.0):
-        """Complete data pull with real-time credit and smart insights."""
+        """Complete data pull with parallel GEMS endpoints, real-time credit, and smart insights."""
         student_details = self.login(username, password)
         if not student_details:
             return None
 
-        attendance = self.get_attendance(student_details)
-        if attendance is None:
-            return None
+        def _spawn_worker():
+            worker = WebCampusGemsClient()
+            worker.base_url = self.base_url
+            worker.session = self.session.clone_with_cookies()
+            return worker
 
-        todays_classes = self.get_todays_classes(student_details)
-        raw_tt = self.get_timetable(student_details)
+        def _fetch_att():
+            worker = _spawn_worker()
+            return worker.get_attendance(student_details), worker.last_error
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            att_fut = pool.submit(_fetch_att)
+            today_fut = pool.submit(_spawn_worker().get_todays_classes, student_details)
+            tt_fut = pool.submit(_spawn_worker().get_timetable, student_details)
+
+            attendance, att_err = att_fut.result()
+            if attendance is None:
+                self.last_error = att_err or self.last_error
+                return None
+            todays_classes = today_fut.result()
+            raw_tt = tt_fut.result()
+
         weekly_timetable = self._normalize_timetable(raw_tt)
 
         if not todays_classes and weekly_timetable:

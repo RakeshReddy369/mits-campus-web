@@ -11,6 +11,7 @@ import ssl
 import hmac
 import html
 import time
+import queue
 import hashlib
 import sqlite3
 import threading
@@ -26,6 +27,11 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 IST_OFFSET = timezone(timedelta(hours=5, minutes=30))
 _DB_LOCK = threading.Lock()
 _LAST_CLOUD_ERROR = None
+_SCHEMA_READY_SQLITE = False
+_SCHEMA_READY_PG = False
+_LOG_QUEUE = queue.Queue(maxsize=1000)
+_WORKER_LOCK = threading.Lock()
+_WORKER_STARTED = False
 
 
 def _load_dotenv():
@@ -177,6 +183,12 @@ def _exec_sql(conn, sql, params=(), is_pg=False):
 
 
 def _ensure_schema(conn, is_pg=False):
+    global _SCHEMA_READY_SQLITE, _SCHEMA_READY_PG
+    if is_pg and _SCHEMA_READY_PG:
+        return
+    if not is_pg and _SCHEMA_READY_SQLITE:
+        return
+
     id_col = "BIGSERIAL PRIMARY KEY" if is_pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
     _exec_sql(
         conn,
@@ -251,6 +263,10 @@ def _ensure_schema(conn, is_pg=False):
             )
 
     conn.commit()
+    if is_pg:
+        _SCHEMA_READY_PG = True
+    else:
+        _SCHEMA_READY_SQLITE = True
 
 
 def _upsert_student(conn, payload, is_pg=False):
@@ -305,28 +321,14 @@ def _record_event_conn(conn, payload, is_pg=False):
     if payload["event_type"] == "login_success" and payload["username"]:
         _upsert_student(conn, payload, is_pg=is_pg)
     conn.commit()
+    if is_pg:
+        _SCHEMA_READY_PG = True
+    else:
+        _SCHEMA_READY_SQLITE = True
 
 
-def log_event(
-    event_type,
-    username="",
-    student_name="",
-    overall_pct=None,
-    user_agent="",
-):
-    """Records a usage/login event permanently to Postgres (if configured) and local SQLite."""
+def _persist_event(payload):
     global _LAST_CLOUD_ERROR
-    payload = {
-        "event_type": str(event_type)[:32],
-        "username": str(username or "").strip().upper()[:32],
-        "student_name": str(student_name or "").strip()[:120],
-        "overall_pct": round(float(overall_pct), 2)
-        if overall_pct is not None
-        else None,
-        "user_agent": str(user_agent or "").strip()[:200],
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-
     with _DB_LOCK:
         try:
             conn = sqlite3.connect(DB_PATH, timeout=5.0)
@@ -346,6 +348,58 @@ def log_event(
             _LAST_CLOUD_ERROR = None
         except Exception as exc:
             _LAST_CLOUD_ERROR = f"PostgreSQL write error: {exc}"
+
+
+def _log_worker_loop():
+    while True:
+        payload = _LOG_QUEUE.get()
+        try:
+            _persist_event(payload)
+        except Exception:
+            pass
+        finally:
+            _LOG_QUEUE.task_done()
+
+
+def _ensure_log_worker():
+    global _WORKER_STARTED
+    if _WORKER_STARTED:
+        return
+    with _WORKER_LOCK:
+        if not _WORKER_STARTED:
+            t = threading.Thread(target=_log_worker_loop, daemon=True, name="analytics-log-worker")
+            t.start()
+            _WORKER_STARTED = True
+
+
+def log_event(
+    event_type,
+    username="",
+    student_name="",
+    overall_pct=None,
+    user_agent="",
+):
+    """Records a usage/login event permanently to Postgres (if configured) and local SQLite."""
+    payload = {
+        "event_type": str(event_type)[:32],
+        "username": str(username or "").strip().upper()[:32],
+        "student_name": str(student_name or "").strip()[:120],
+        "overall_pct": round(float(overall_pct), 2)
+        if overall_pct is not None
+        else None,
+        "user_agent": str(user_agent or "").strip()[:200],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    if os.environ.get("VERCEL"):
+        _persist_event(payload)
+        return
+
+    _ensure_log_worker()
+    try:
+        _LOG_QUEUE.put_nowait(payload)
+    except queue.Full:
+        pass
 
 
 def _format_ist(iso_str):
